@@ -1000,10 +1000,18 @@ $("btnLogin").onclick = async function(){
   try{
     await doLogin(u, p);
     $("lgPass").value = "";
+    try{ await fetchExams(); }catch(e){}
+    if (loggedIn()){
+      try{ await fetchSubs(); }catch(e){}
+      if (!state.subs.length){
+        await new Promise(function(r){ setTimeout(r, 800); });
+        try{ await fetchSubs(); }catch(e){}
+      }
+    }
     refreshHeader();
-    await reloadAll();
-    toast("登录成功");
+    renderAdmin();
     switchTab("admin");
+    toast(loggedIn() ? "登录成功" : "登录状态异常，请重试");
   }catch(e){
     toast("登录失败：" + e.message);
   }finally{
