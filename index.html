@@ -293,8 +293,8 @@ var SHORT = {"语文":"语","数学":"数","英语":"英","道德与法治":"道
 var DEF_FULL = {"语文":120,"数学":120,"英语":120,"道德与法治":100,"历史":100,"地理":100,"生物":100};
 
 /* 也可以直接把地址和 key 写在这里，省得每台设备都填一遍 */
-var CFG_URL = "";
-var CFG_KEY = "";
+var CFG_URL = "https://rsmkzjhfepexnsbdrdaw.supabase.co";
+var CFG_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJzbWt6amhmZXBleG5zYmRyZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDk4MDgsImV4cCI6MjExMjEyNTgwOH0.GP6-Trog_d_969izEBSROBF-mUTf1vG6Wx9PY559OEQ";
 
 var LS_CFG = "cgs_cfg_v2";
 var LS_FULL = "cgs_full_v2";
@@ -514,12 +514,13 @@ async function fetchSubs(){
   return state.subs;
 }
 async function insertSub(exam, name, scores){
-  var rows = await api("/rest/v1/submissions", {
+  // 匿名角色只有 INSERT 权限，不能回读，所以用 return=minimal
+  await api("/rest/v1/submissions", {
     method: "POST",
-    headers: { "Prefer": "return=representation" },
+    headers: { "Prefer": "return=minimal" },
     body: JSON.stringify([{ exam: exam, name: name, scores: scores }])
   });
-  return rows && rows[0];
+  return null;
 }
 async function patchSub(id, patch){
   await api("/rest/v1/submissions?id=eq." + encodeURIComponent(id), {
@@ -1021,6 +1022,11 @@ async function reloadAll(showToast){
     await fetchExams();
     if (loggedIn()){
       await fetchSubs();
+      if (!state.subs.length){
+        // 刚登录时偶发空结果，稍等再取一次
+        await new Promise(function(r){ setTimeout(r, 700); });
+        try{ await fetchSubs(); }catch(e){}
+      }
     }
     refreshHeader();
     if ($("pane-admin").className.indexOf("on") >= 0) renderAdmin();
