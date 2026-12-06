@@ -1048,6 +1048,8 @@ async function reloadAll(showToast){
   }
 }
 
+var viewState = { openExams: {}, detail: {} };
+
 function renderAdmin(){
   if (!loggedIn()) return;
   var list = examsOfSubs();
@@ -1055,54 +1057,145 @@ function renderAdmin(){
   cur.exam = pick;
   var box = $("adList");
   box.innerHTML = "";
-  if (!pick){
+  if (!list.length){
     box.innerHTML = '<div class="emptytip">还没有提交记录</div>';
-    $("adCount").textContent = "提交记录";
+    $("adCount").textContent = "全部考试（0 场）";
     return;
   }
   var kw = $("adFilter").value.trim();
-  var items = subsOfExam(pick);
-  if (kw) items = items.filter(function(s){ return s.name.indexOf(kw) >= 0; });
-  items.sort(function(a,b){
-    var ta = totalOf(a).total, tb = totalOf(b).total;
-    if (ta == null) return 1;
-    if (tb == null) return -1;
-    return tb - ta;
-  });
-  $("adCount").textContent = "提交记录（" + items.length + " 条，同名多条取最新）";
+  var totalPeople = 0;
+  list.slice().reverse().forEach(function(exam){
+    var items = subsOfExam(exam);
+    if (kw) items = items.filter(function(s){ return s.name.indexOf(kw) >= 0; });
+    items.sort(function(a,b){
+      var ta = totalOf(a).total, tb = totalOf(b).total;
+      if (ta == null) return 1;
+      if (tb == null) return -1;
+      return tb - ta;
+    });
+    if (kw && !items.length) return;
+    totalPeople += items.length;
 
-  if (!items.length){
-    box.innerHTML = '<div class="emptytip">没有记录</div>';
-    return;
-  }
-  items.forEach(function(s){
-    var row = el("div", "subrow");
-    row.appendChild(el("div", "who", esc(s.name)));
-    var sc = el("div", "sc");
-    var t = totalOf(s);
-    sc.textContent = "总分 " + (t.total == null ? "—" : fmt(t.total)) + (t.missing ? " 缺" + t.missing : "");
-    row.appendChild(sc);
-    var bEdit = el("button", "btn ghost sm", "修正");
-    bEdit.onclick = function(){ openEditor(s); };
-    var bDel = el("button", "btn danger sm", "删除");
-    bDel.onclick = async function(){
-      if (!confirm("删除「" + s.name + "」这条记录？")) return;
-      try{
-        await deleteSub(s.id);
-        await fetchSubs();
-        renderAdmin();
-        toast("已删除");
-      }catch(e){ toast("删除失败：" + e.message); }
+    var wrap = el("div", "examcard");
+    wrap.style.border = "1px solid rgba(255,255,255,.09)";
+    wrap.style.borderRadius = "10px";
+    wrap.style.marginBottom = "10px";
+    wrap.style.overflow = "hidden";
+
+    var head = el("div", "examhead");
+    head.style.display = "flex";
+    head.style.alignItems = "center";
+    head.style.gap = "10px";
+    head.style.padding = "12px";
+    head.style.cursor = "pointer";
+    head.style.background = "rgba(255,255,255,.03)";
+
+    var opened = !!viewState.openExams[exam];
+    var tt = items.map(function(s){ return totalOf(s).total; }).filter(function(v){ return v != null; });
+    var avg = tt.length ? (tt.reduce(function(a,b){ return a+b; }, 0) / tt.length) : null;
+
+    var title = el("div");
+    title.style.flex = "1";
+    title.innerHTML = "<strong>" + esc(exam) + "</strong>" +
+      "<div class='small muted' style='margin-top:2px'>" + items.length + " 人" +
+      (avg != null ? " · 平均总分 " + fmt(avg) : "") + "</div>";
+    head.appendChild(title);
+
+    var arrow = el("span", "small muted", opened ? "收起 ▴" : "展开 ▾");
+    head.appendChild(arrow);
+    head.onclick = function(){
+      viewState.openExams[exam] = !viewState.openExams[exam];
+      renderAdmin();
     };
-    row.appendChild(bEdit);
-    row.appendChild(bDel);
-    box.appendChild(row);
-  });
-}
-$("adExam").onchange = function(){ cur.exam = this.value; renderAdmin(); };
-$("adFilter").oninput = function(){ renderAdmin(); };
+    wrap.appendChild(head);
 
-/* 修正弹层：直接替换列表里那条的行内表单 */
+    var rowsBox = el("div");
+    rowsBox.style.display = opened ? "" : "none";
+    rowsBox.style.padding = "10px 12px 12px";
+
+    if (!items.length){
+      rowsBox.appendChild(el("div", "emptytip", "这场考试还没有人提交"));
+    }
+    items.forEach(function(s){
+      var row = el("div", "subrow");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = "8px";
+      row.style.flexWrap = "wrap";
+      row.style.padding = "8px 0";
+      row.style.borderTop = "1px dashed rgba(255,255,255,.08)";
+
+      var who = el("div", "who", esc(s.name));
+      who.style.flex = "1";
+      who.style.minWidth = "80px";
+      row.appendChild(who);
+
+      var t = totalOf(s);
+      var sc = el("div", "sc");
+      sc.style.fontVariantNumeric = "tabular-nums";
+      sc.textContent = "总分 " + (t.total == null ? "—" : fmt(t.total)) + (t.missing ? "（缺" + t.missing + "）" : "");
+      row.appendChild(sc);
+
+      var dkey = s.id;
+      var bDetail = el("button", "btn ghost sm", viewState.detail[dkey] ? "收起" : "7科");
+      bDetail.onclick = function(){
+        viewState.detail[dkey] = !viewState.detail[dkey];
+        renderAdmin();
+      };
+      row.appendChild(bDetail);
+
+      var bEdit = el("button", "btn ghost sm", "修正");
+      bEdit.onclick = function(){ openEditor(s); };
+      row.appendChild(bEdit);
+
+      var bDel = el("button", "btn danger sm", "删除");
+      bDel.onclick = async function(){
+        if (!confirm("删除「" + s.name + "」在「" + exam + "」的这条记录？")) return;
+        try{
+          await deleteSub(s.id);
+          await fetchSubs();
+          renderAdmin();
+          toast("已删除");
+        }catch(e){ toast("删除失败：" + e.message); }
+      };
+      row.appendChild(bDel);
+
+      rowsBox.appendChild(row);
+
+      if (viewState.detail[dkey]){
+        var det = el("div");
+        det.style.display = "grid";
+        det.style.gridTemplateColumns = "repeat(2, 1fr)";
+        det.style.gap = "6px";
+        det.style.padding = "8px 0 10px";
+        SUBJ.forEach(function(sub){
+          var v = scoreOf(s, sub);
+          var cell = el("div", "small");
+          cell.style.background = "rgba(255,255,255,.04)";
+          cell.style.borderRadius = "8px";
+          cell.style.padding = "6px 8px";
+          cell.innerHTML = "<span class='muted'>" + esc(sub) + "</span><br><strong>" +
+            (v == null ? "缺考" : fmt(v)) + "</strong><span class='small muted'> / " + state.full[sub] + "</span>";
+          det.appendChild(cell);
+        });
+        var when = s.updated_at || s.created_at;
+        if (when){
+          var tip = el("div", "small muted");
+          tip.style.gridColumn = "1 / -1";
+          tip.textContent = "提交时间 " + new Date(when).toLocaleString();
+          det.appendChild(tip);
+        }
+        rowsBox.appendChild(det);
+      }
+    });
+
+    wrap.appendChild(rowsBox);
+    box.appendChild(wrap);
+  });
+
+  $("adCount").textContent = "全部考试（" + list.length + " 场 · " + totalPeople + " 条）";
+}
+
 function openEditor(sub){
   var row = el("div", "stucard");
   row.style.marginBottom = "8px";
