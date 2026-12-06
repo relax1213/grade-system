@@ -131,7 +131,7 @@ input[type=file]::file-selector-button{
     <button data-tab="submit" class="on">提交</button>
     <button data-tab="rank" data-admin="1">排名</button>
     <button data-tab="trend" data-admin="1">趋势</button>
-    <button data-tab="admin" data-admin="1">管理</button>
+    <button data-tab="admin" data-admin="1" data-login="1">管理</button>
     <button data-tab="settings">设置</button>
   </nav>
 </header>
@@ -614,7 +614,10 @@ function refreshHeader(){
   else if (loggedIn()){ tag.textContent = "已登录"; tag.className = "pill ok"; }
   else { tag.textContent = "已连接"; tag.className = "pill ok"; }
   var admins = document.querySelectorAll('#tabs button[data-admin="1"]');
-  for (var i=0;i<admins.length;i++) admins[i].style.display = loggedIn() ? "" : "none";
+  for (var i=0;i<admins.length;i++){
+    var forceShow = admins[i].getAttribute("data-login") === "1";
+    admins[i].style.display = (loggedIn() || forceShow) ? "" : "none";
+  }
   $("loginBox").style.display = loggedIn() ? "none" : "";
   $("adminBody").style.display = loggedIn() ? "" : "none";
 }
@@ -1010,9 +1013,9 @@ $("btnLogin").onclick = async function(){
 $("btnLogout").onclick = function(){
   logout();
   state.subs = [];
+  switchTab("submit");
   refreshHeader();
   toast("已退出");
-  switchTab("submit");
 };
 $("btnRefresh").onclick = function(){ reloadAll(true); };
 
@@ -1096,7 +1099,13 @@ function openEditor(sub){
   var row = el("div", "stucard");
   row.style.marginBottom = "8px";
   var top = el("div", "top");
-  top.appendChild(el("div", "nm", esc(sub.name) + " <span class='small muted'>修正中</span>"));
+  var nmWrap = el("div", "scell");
+  nmWrap.appendChild(el("label", null, "姓名"));
+  var nameInp = el("input");
+  nameInp.type = "text";
+  nameInp.value = sub.name;
+  nmWrap.appendChild(nameInp);
+  top.appendChild(nmWrap);
   row.appendChild(top);
   var grid = el("div", "sgrid");
   var inputs = {};
@@ -1119,6 +1128,8 @@ function openEditor(sub){
   var bSave = el("button", "btn sm", "保存");
   var bCancel = el("button", "btn ghost sm", "取消");
   bSave.onclick = async function(){
+    var newName = nameInp.value.trim();
+    if (!newName){ toast("姓名不能为空"); return; }
     var scores = {};
     for (var i=0;i<SUBJ.length;i++){
       var s = SUBJ[i], raw = inputs[s].value.trim();
@@ -1129,10 +1140,10 @@ function openEditor(sub){
     }
     bSave.disabled = true;
     try{
-      await patchSub(sub.id, { scores: scores, updated_at: new Date().toISOString() });
+      await patchSub(sub.id, { name: newName, scores: scores, updated_at: new Date().toISOString() });
       await fetchSubs();
       renderAdmin();
-      toast("已保存");
+      toast(newName !== sub.name ? "已保存（姓名改为 " + newName + "）" : "已保存");
     }catch(e){ toast("保存失败：" + e.message); }
     bSave.disabled = false;
   };
