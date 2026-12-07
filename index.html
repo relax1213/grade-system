@@ -485,6 +485,24 @@ function esc(s){
     return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c];
   });
 }
+/* 输入清洗：去控制字符/零宽字符、折叠空白、限长。配合 esc() 双击防注入 */
+function clean(v, max){
+  var t = String(v == null ? "" : v);
+  t = t.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g, "");
+  t = t.replace(/\s+/g, " ").trim();
+  if (max && t.length > max) t = t.slice(0, max);
+  return t;
+}
+/* 只收图片 dataURL，别的一律丢掉，防止塞进 javascript: 之类的东西 */
+function safeImg(v){
+  var t = String(v == null ? "" : v);
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(t)) return "";
+  if (t.length > 1400000) return "";
+  return t;
+}
+function isUuid(v){
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ""));
+}
 function num(v){
   if (v === "" || v == null) return null;
   var n = Number(v);
@@ -886,8 +904,8 @@ function showGate(){
 }
 function hideGate(){ $("gate").style.display = "none"; }
 function enterClass(name, who){
-  name = String(name || "").trim();
-  who = String(who || "").trim();
+  name = clean(name, 20);
+  who = clean(who, 20);
   if (!name){ toast("先填班级"); $("gateClass").focus(); return; }
   if (!who){ toast("再填姓名"); $("gateName").focus(); return; }
   state.myClass = name;
@@ -992,9 +1010,9 @@ function buildSubmitGrid(){
 $("btnSubmit").onclick = async function(){
   if (!cfgReady()){ toast("先到设置页填数据库地址"); switchTab("settings"); return; }
   var exam = $("sExam").value;
-  if (exam === "__new__") exam = $("sExamNew").value.trim();
-  var name = ($("sName").value || state.myName || "").trim();
-  var cls = myClass();
+  if (exam === "__new__") exam = clean($("sExamNew").value, 40);
+  var name = clean($("sName").value || state.myName || "", 20);
+  var cls = clean(myClass(), 20);
   if (!exam){ toast("考试名称没填"); return; }
   if (!cls || !name){ toast("先在入口填班级和姓名"); showGate(); return; }
 
@@ -1402,9 +1420,10 @@ function renderBoard(){
       body.textContent = q.text;
       card.appendChild(body);
     }
-    if (q.image){
+    var qimg = safeImg(q.image);
+    if (qimg){
       var im = el("img");
-      im.src = q.image;
+      im.src = qimg;
       im.style.width = "100%";
       im.style.marginTop = "8px";
       im.style.borderRadius = "8px";
@@ -1455,7 +1474,7 @@ function renderBoard(){
     inp.style.flex = "1";
     var send = el("button", "btn sm", "回答");
     send.onclick = async function(){
-      var txt = inp.value.trim();
+      var txt = clean(inp.value, 500);
       if (!txt){ toast("先写内容"); return; }
       if (!myClass() || !state.myName){ toast("先在上面填班级和姓名"); showGate(); return; }
       send.disabled = true;
@@ -1489,15 +1508,16 @@ $("bImg").onchange = function(){
 $("btnPost").onclick = async function(){
   if (!cfgReady()){ toast("还没连接数据库"); return; }
   if (!myClass() || !state.myName){ toast("先填班级和姓名"); showGate(); return; }
-  var txt = $("bText").value.trim();
-  if (!txt && !state.pendingImg){ toast("写点说明或者传张图"); return; }
+  var txt = clean($("bText").value, 2000);
+  var img = safeImg(state.pendingImg);
+  if (!txt && !img){ toast("写点说明或者传张图"); return; }
   var btn = this;
   btn.disabled = true; btn.textContent = "发布中…";
   try{
     await api("/rest/v1/questions", {
       method: "POST",
       headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify([{ "class": myClass(), name: state.myName, text: txt, image: state.pendingImg || "" }])
+      body: JSON.stringify([{ "class": myClass(), name: state.myName, text: txt, image: img }])
     });
     $("bText").value = "";
     state.pendingImg = "";
@@ -1522,7 +1542,7 @@ $("btnDisc").onclick = function(){ alert(DISC_TEXT); };
 /* ================== 管理页 ================== */
 $("btnLogin").onclick = async function(){
   if (!cfgReady()){ toast("先到设置页填数据库地址"); switchTab("settings"); return; }
-  var u = $("lgUser").value.trim(), p = $("lgPass").value;
+  var u = clean($("lgUser").value, 60).replace(/ /g, ""), p = $("lgPass").value;
   if (!u || !p){ toast("账号密码都要填"); return; }
   var btn = this;
   btn.disabled = true; btn.textContent = "登录中…";
@@ -1709,11 +1729,12 @@ function renderAdmin(){
       bCls.onclick = async function(){
         var v = prompt("把「" + s.name + "」的班级改成：", s["class"] || "");
         if (v == null) return;
+        var nv = clean(v, 20);
         try{
-          await patchSub(s.id, { "class": v.trim(), updated_at: new Date().toISOString() });
+          await patchSub(s.id, { "class": nv, updated_at: new Date().toISOString() });
           await fetchSubs();
           renderAdmin();
-          toast("班级已改为 " + (v.trim() || "（空）"));
+          toast("班级已改为 " + (nv || "（空）"));
         }catch(e){ toast("改班级失败：" + e.message); }
       };
       row.appendChild(bCls);
@@ -1813,7 +1834,7 @@ function openEditor(sub){
   var bSave = el("button", "btn sm", "保存");
   var bCancel = el("button", "btn ghost sm", "取消");
   bSave.onclick = async function(){
-    var newName = nameInp.value.trim();
+    var newName = clean(nameInp.value, 20);
     if (!newName){ toast("姓名不能为空"); return; }
     var scores = {};
     for (var i=0;i<SUBJ.length;i++){
@@ -1825,7 +1846,7 @@ function openEditor(sub){
     }
     bSave.disabled = true;
     try{
-      await patchSub(sub.id, { name: newName, scores: scores, "class": clsInp.value.trim(), updated_at: new Date().toISOString() });
+      await patchSub(sub.id, { name: newName, scores: scores, "class": clean(clsInp.value, 20), updated_at: new Date().toISOString() });
       await fetchSubs();
       renderAdmin();
       toast(newName !== sub.name ? "已保存（姓名改为 " + newName + "）" : "已保存");
@@ -1886,7 +1907,7 @@ async function renderAdmins(){
   });
 }
 $("btnAddDeputy").onclick = async function(){
-  var em = $("dEmail").value.trim(), pw = $("dPass").value, dc = $("dClass").value.trim();
+  var em = clean($("dEmail").value, 60).replace(/ /g, ""), pw = $("dPass").value, dc = clean($("dClass").value, 20);
   if (!em || !pw){ toast("邮箱和密码都要填"); return; }
   if (!dc){ toast("要填他负责的班级"); return; }
   if (pw.length < 6){ toast("密码至少 6 位"); return; }
@@ -1956,7 +1977,7 @@ $("btnBulk").onclick = async function(){
   btn.disabled = true; btn.textContent = "导入中…";
   var ok = 0, fail = 0;
   for (var r=1;r<rows.length;r++){
-    var name = rows[r][nameCol];
+    var name = clean(rows[r][nameCol], 20);
     if (!name) continue;
     var scores = {};
     Object.keys(colMap).forEach(function(ci){
@@ -1964,7 +1985,7 @@ $("btnBulk").onclick = async function(){
       if (v != null && v <= state.full[colMap[ci]]) scores[colMap[ci]] = v;
     });
     if (!Object.keys(scores).length){ fail++; continue; }
-    var cls = clsCol >= 0 ? String(rows[r][clsCol] || "").trim() : "";
+    var cls = clsCol >= 0 ? clean(rows[r][clsCol], 20) : "";
     try{ await insertSub(exam, name, scores, cls); ok++; }
     catch(e){ fail++; }
   }
