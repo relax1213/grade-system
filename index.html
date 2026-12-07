@@ -110,6 +110,16 @@ pre.sql{background:#0b0f14;border:1px solid var(--line);border-radius:8px;paddin
   box-shadow:0 6px 24px rgba(0,0,0,.45);pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center
 }
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#gate{position:fixed;inset:0;z-index:95;background:rgba(5,8,12,.92);display:flex;align-items:center;justify-content:center;padding:20px}
+#gate .gatebox{width:100%;max-width:380px;background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:20px}
+#gate h2{font-size:18px;margin:0 0 6px}
+#gate .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#gate .chip{padding:6px 10px;border-radius:999px;background:var(--bg3);border:1px solid var(--line);color:var(--dim);font-size:12px;cursor:pointer}
+#gate .chip:hover{border-color:var(--accent);color:var(--txt)}
+.qcard{background:var(--bg3);border-radius:10px;padding:10px;margin-bottom:10px}
+.qcard img{width:100%;border-radius:8px;margin-top:8px;display:block}
+.qcard .ans{background:rgba(255,255,255,.03);border-radius:8px;padding:7px 9px;margin-top:6px;font-size:13px}
+.qcard .ans b{color:var(--accent);font-weight:600}
 #wall{position:fixed;inset:0;background-size:cover;background-position:center;opacity:.35;z-index:-1;pointer-events:none}
 .swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer}
 .swatch.on{border-color:#fff}
@@ -122,17 +132,29 @@ input[type=file]::file-selector-button{
 </head>
 <body>
 <div id="wall"></div>
+<div id="gate" style="display:none">
+  <div class="gatebox">
+    <h2>进入你的班级</h2>
+    <p class="hint">先选班级，再填姓名。之后交成绩不用再填；要换人换班得找管理员改。</p>
+    <input type="text" id="gateClass" placeholder="班级，比如 715" style="width:100%;margin-top:12px">
+    <input type="text" id="gateName" placeholder="姓名" style="width:100%;margin-top:8px">
+    <div class="chips" id="gateChips"></div>
+    <button class="btn" id="gateGo" style="width:100%;margin-top:14px">进入</button>
+  </div>
+</div>
 <header>
   <div class="brand">
     <div>
       <h1>班级成绩系统</h1>
       <div class="sub" id="hSub">7 科 · 在线汇总</div>
     </div>
+    <span class="pill" id="clsTag" style="cursor:pointer;margin-right:6px">未选班级</span>
     <span class="pill" id="linkTag">未连接</span>
   </div>
   <nav class="tabs" id="tabs">
     <button data-tab="submit" class="on">提交</button>
     <button data-tab="rank">排名</button>
+    <button data-tab="board">不会</button>
     <button data-tab="trend" data-admin="1">趋势</button>
     <button data-tab="admin" data-admin="1" data-login="1">管理</button>
     <button data-tab="settings">设置</button>
@@ -148,10 +170,10 @@ input[type=file]::file-selector-button{
         <input type="text" id="sExamNew" placeholder="新考试名称" style="flex:1;display:none">
       </div>
       <div class="row">
-        <input type="text" id="sName" placeholder="姓名" style="flex:1">
+        <input type="text" id="sName" placeholder="姓名（在入口处填）" style="flex:1" readonly>
       </div>
       <div class="row">
-        <input type="text" id="sClass" placeholder="班级（如 初一3班）" style="flex:1">
+        <input type="text" id="sClass" placeholder="班级（在入口处选）" style="flex:1" readonly>
       </div>
       <div class="sgrid" id="sGrid" style="margin-top:10px"></div>
       <div class="row" style="margin-top:12px">
@@ -165,9 +187,10 @@ input[type=file]::file-selector-button{
   <section class="pane" id="pane-rank">
     <div class="card">
       <div class="row between">
-        <select id="rankExam" style="max-width:60vw"></select>
-        <span class="small muted" id="rankMeta"></span>
+        <select id="rankExam" style="max-width:56vw"></select>
+        <select id="rankCls" style="max-width:24vw;display:none"></select>
       </div>
+      <div class="row" style="margin-top:6px"><span class="small muted" id="rankMeta"></span></div>
       <div class="statgrid" id="rankStats"></div>
     </div>
     <div class="card">
@@ -193,6 +216,33 @@ input[type=file]::file-selector-button{
     </div>
   </section>
 
+  <!-- ===== 不会题板 ===== -->
+  <section class="pane" id="pane-board">
+    <div class="card">
+      <div class="row between"><strong>不会题板</strong><span class="small muted" id="boardCls"></span></div>
+      <p class="hint">不会的题拍下来发这里，全校同学都能看到，也都能在下面回答。</p>
+      <div class="row" style="margin-top:8px">
+        <span class="pill" id="bWho">还没填班级姓名</span>
+        <span class="small muted">发帖会带上班级和姓名</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <textarea id="bText" rows="3" placeholder="哪道题不会？卡在哪一步？"></textarea>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="btn ghost sm" style="cursor:pointer;display:inline-block">
+          拍照 / 选图
+          <input type="file" id="bImg" accept="image/*" style="display:none">
+        </label>
+        <span class="small muted" id="bImgTip">没选图</span>
+        <button class="btn sm" id="btnPost" style="margin-left:auto">发布</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row between"><strong>大家的不会题</strong><button class="btn ghost sm" id="btnBoardRefresh">刷新</button></div>
+      <div id="boardList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
   <!-- ===== 管理 ===== -->
   <section class="pane" id="pane-admin">
     <div class="card" id="loginBox">
@@ -211,8 +261,11 @@ input[type=file]::file-selector-button{
     <div id="adminBody" style="display:none">
       <div class="card">
         <div class="row between">
-          <select id="adExam" style="max-width:60vw"></select>
+          <select id="adExam" style="max-width:52vw"></select>
           <button class="btn ghost sm" id="btnRefresh">刷新</button>
+        </div>
+        <div class="row" style="margin-top:8px" id="adClassRow">
+          <select id="adClassSel" style="flex:1"></select>
         </div>
         <div class="row" style="margin-top:8px">
           <input type="text" id="adFilter" placeholder="按姓名筛选" style="flex:1">
@@ -238,6 +291,9 @@ input[type=file]::file-selector-button{
           <p class="hint" style="margin-top:0">给同学开一个副管理员：填邮箱和初始密码即可，他会立刻拥有管理权限（改分、改班级、删记录），但不能增删管理员。</p>
           <div class="row" style="margin-top:8px">
             <input type="email" id="dEmail" placeholder="副管理员邮箱" style="flex:1">
+          </div>
+          <div class="row">
+            <input type="text" id="dClass" placeholder="他负责的班级，如 715" style="flex:1">
           </div>
           <div class="row">
             <input type="password" id="dPass" placeholder="初始密码（至少 6 位）" style="flex:1">
@@ -338,6 +394,8 @@ var SS_SESS = "cgs_sess_v2";
 var SS_CACHE = "cgs_cache_v2";
 var LS_THEME = "cgs_theme_v2";
 var LS_CLASS = "cgs_class_v2";
+var LS_GATE = "cgs_myclass_v2";
+var LS_NAME = "cgs_myname_v2";
 
 var SQL_TEXT = [
 "create table if not exists public.exams (",
@@ -390,7 +448,12 @@ var state = {
   sess: null,
   exams: [],
   subs: [],
-  theme: { accent: "#4c9aff", wall: "" }
+  theme: { accent: "#4c9aff", wall: "" },
+  myClass: "",
+  admClass: "all",
+  pendingImg: "",
+  questions: [],
+  answers: []
 };
 var cur = { exam: null, rankExam: null, trendPerson: null, trendSubject: "总分" };
 
@@ -417,6 +480,23 @@ function fmt(n, d){
   if (n == null || !isFinite(n)) return "—";
   d = (d == null ? 1 : d);
   return Number(n).toFixed(d).replace(/\.0$/, "");
+}
+function pickImage(file, cb){
+  var fr = new FileReader();
+  fr.onload = function(){
+    var img = new Image();
+    img.onload = function(){
+      var max = 1200, w = img.width, h = img.height;
+      if (w > max || h > max){ var r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); }
+      var cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      cv.getContext("2d").drawImage(img, 0, 0, w, h);
+      cb(cv.toDataURL("image/jpeg", 0.7));
+    };
+    img.onerror = function(){ cb(String(fr.result || "")); };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(file);
 }
 var tt = null;
 function toast(msg){
@@ -531,9 +611,11 @@ function isOwner(){ return role() === "owner"; }
 function isAdmin(){ return role() === "owner" || role() === "admin"; }
 async function fetchMyRole(){
   if (!loggedIn() || !state.sess.uid) return null;
-  var rows = await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(state.sess.uid) + "&select=role");
-  var r = (rows && rows[0] && rows[0].role) || null;
+  var rows = await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(state.sess.uid) + "&select=role,class");
+  var o = (rows && rows[0]) || null;
+  var r = (o && o.role) || null;
   state.sess.role = r;
+  state.sess.cls = (o && o["class"]) || "";
   saveSess(state.sess);
   return r;
 }
@@ -604,8 +686,31 @@ function examsOfSubs(){
   state.exams.forEach(function(e){ if (!seen[e]){ seen[e] = 1; out.push(e); } });
   return out;
 }
-function subsOfExam(exam){
-  return state.subs.filter(function(s){ return s.exam === exam; });
+function subsOfExam(exam, cls){
+  return state.subs.filter(function(s){
+    if (s.exam !== exam) return false;
+    if (cls === undefined || cls === null) return true;
+    return (s["class"] || "") === cls;
+  });
+}
+function inClass(s){
+  return (s["class"] || "") === (state.myClass || "");
+}
+function myClass(){ return state.myClass || ""; }
+/* 管理页可见范围：副管理员固定自己班，主管理员按筛选 */
+function scopeAll(){
+  if (role() === "admin") return false;
+  return state.admClass === "all" || !state.admClass;
+}
+function scopeClass(){
+  if (role() === "admin") return state.sess.cls || "";
+  return state.admClass === "all" || !state.admClass ? undefined : state.admClass;
+}
+function matchesScope(s){
+  if (role() === "admin") return (s["class"] || "") === (state.sess.cls || "");
+  if (state.admClass === "all" || !state.admClass) return true;
+  if (state.admClass === "__none__") return (s["class"] || "") === "";
+  return (s["class"] || "") === state.admClass;
 }
 function scoreOf(sub, subj){
   var v = sub.scores && sub.scores[subj];
@@ -624,15 +729,15 @@ function totalOf(sub){
 function dedupe(subs){
   var map = {}, order = [];
   subs.forEach(function(s){
-    var key = s.name;
+    var key = (s["class"] || "") + "|" + s.name;
     var t = Date.parse(s.updated_at || s.created_at || 0) || 0;
     if (!map[key]){ map[key] = { sub: s, t: t }; order.push(key); }
     else if (t >= map[key].t){ map[key] = { sub: s, t: t }; }
   });
   return order.map(function(k){ return map[k].sub; });
 }
-function ranked(exam){
-  var rows = dedupe(subsOfExam(exam)).map(function(s){
+function ranked(exam, cls){
+  var rows = dedupe(subsOfExam(exam, cls)).map(function(s){
     var t = totalOf(s);
     return { sub: s, name: s.name, total: t.total, missing: t.missing };
   }).filter(function(r){ return r.total != null; });
@@ -645,9 +750,9 @@ function ranked(exam){
   });
   return rows;
 }
-function subjStat(exam, subj){
+function subjStat(exam, subj, cls){
   var arr = [];
-  dedupe(subsOfExam(exam)).forEach(function(s){
+  dedupe(subsOfExam(exam, cls)).forEach(function(s){
     var v = scoreOf(s, subj);
     if (v != null) arr.push(v);
   });
@@ -661,11 +766,15 @@ function subjStat(exam, subj){
     if (v >= full * 0.6) pass++;
     if (v >= full * ((state.good[subj] || 85) / 100)) good++;
   });
-  return { n: arr.length, avg: sum/arr.length, max: max, min: min, pass: pass/arr.length*100, good: good/arr.length*100 };
+  var line = full * ((state.good[subj] || 85) / 100);
+  return { n: arr.length, avg: sum/arr.length, max: max, min: min, pass: pass/arr.length*100, good: good/arr.length*100, line: line };
 }
-function namesInExams(){
-  var set = {}, out = [];
-  state.subs.forEach(function(s){ if (!set[s.name]){ set[s.name] = 1; out.push(s.name); } });
+function namesInExams(cls){
+  var seen = {}, out = [];
+  state.subs.forEach(function(s){
+    if (cls !== undefined && (s["class"] || "") !== cls) return;
+    if (!seen[s.name]){ seen[s.name] = 1; out.push(s.name); }
+  });
   return out.sort();
 }
 
@@ -684,13 +793,102 @@ function refreshHeader(){
   $("loginBox").style.display = (loggedIn() && isAdmin()) ? "none" : "";
   $("adminBody").style.display = (loggedIn() && isAdmin()) ? "" : "none";
 }
+/* ================== 班级入口 ================== */
+function effClass(){
+  if (role() === "admin") return state.sess.cls || "";
+  if (isOwner()){
+    if (!state.admClass || state.admClass === "all") return undefined;
+    if (state.admClass === "__none__") return "";
+    return state.admClass;
+  }
+  return myClass();
+}
+function viewClass(){
+  if (isOwner()){
+    if (!state.admClass || state.admClass === "all") return undefined;
+    if (state.admClass === "__none__") return "";
+    return state.admClass;
+  }
+  if (role() === "admin") return state.sess.cls || "";
+  return myClass();
+}
+function ensureOwnerClass(){
+  if (!isOwner()) return;
+  var list = allClasses();
+  if (!list.length) return;
+  if (!state.admClass || (state.admClass !== "all" && list.indexOf(state.admClass) < 0)) state.admClass = list[0];
+}
+function allClasses(){
+  var set = {}, out = [];
+  state.subs.forEach(function(s){ var c = s["class"] || ""; if (!set[c]){ set[c] = 1; out.push(c); } });
+  return out.filter(function(c){ return c !== ""; }).sort();
+}
+function showGate(){
+  var g = $("gate");
+  g.style.display = "flex";
+  $("gateClass").value = myClass();
+  $("gateName").value = state.myName || "";
+  var chips = $("gateChips");
+  chips.innerHTML = "";
+  allClasses().slice(0, 8).forEach(function(c){
+    var ch = el("button", "chip", esc(c));
+    ch.type = "button";
+    ch.onclick = function(){ $("gateClass").value = c; };
+    chips.appendChild(ch);
+  });
+}
+function hideGate(){ $("gate").style.display = "none"; }
+function enterClass(name, who){
+  name = String(name || "").trim();
+  who = String(who || "").trim();
+  if (!name){ toast("先填班级"); $("gateClass").focus(); return; }
+  if (!who){ toast("再填姓名"); $("gateName").focus(); return; }
+  state.myClass = name;
+  state.myName = who;
+  try{
+    localStorage.setItem(LS_GATE, name);
+    localStorage.setItem(LS_NAME, who);
+  }catch(e){}
+  hideGate();
+  syncClassTag();
+  syncSubmitIdentity();
+  reloadAll(false);
+  loadBoard();
+  toast("已进入 " + name + " · " + who);
+}
+function syncSubmitIdentity(){
+  var n = $("sName");
+  if (n){ n.value = state.myName || ""; n.readOnly = true; }
+  var c = $("sClass");
+  if (c){ c.value = myClass(); c.readOnly = true; }
+  var w = $("bWho");
+  if (w) w.textContent = (myClass() || "未选班级") + " · " + (state.myName || "未填姓名");
+}
+function syncClassTag(){
+  $("clsTag").textContent = myClass() || "未选班级";
+  $("boardCls").textContent = myClass() ? myClass() + " · 同班" : "";
+}
+function syncSubmitClass(){
+  var inp = $("sClass");
+  if (inp){
+    inp.value = myClass();
+    inp.readOnly = true;
+    inp.title = "班级在入口处选，要换点上面的班级标签";
+  }
+}
+$("gateGo").onclick = function(){ enterClass($("gateClass").value, $("gateName").value); };
+$("gateClass").onkeydown = function(e){ if (e.key === "Enter") $("gateName").focus(); };
+$("gateName").onkeydown = function(e){ if (e.key === "Enter") enterClass($("gateClass").value, this.value); };
+$("clsTag").onclick = function(){ showGate(); };
+
 function switchTab(name){
   var btns = $("tabs").querySelectorAll("button");
   for (var i=0;i<btns.length;i++) btns[i].className = (btns[i].getAttribute("data-tab") === name) ? "on" : "";
-  ["submit","rank","trend","admin","settings"].forEach(function(k){
+  ["submit","rank","board","trend","admin","settings"].forEach(function(k){
     $("pane-" + k).className = "pane" + (k === name ? " on" : "");
   });
   if (name === "rank") renderRank();
+  if (name === "board"){ if (!state.questions.length) loadBoard(); else renderBoard(); }
   if (name === "trend") renderTrend();
   if (name === "admin") renderAdmin();
   if (name === "settings") renderSettings();
@@ -748,10 +946,10 @@ $("btnSubmit").onclick = async function(){
   if (!cfgReady()){ toast("先到设置页填数据库地址"); switchTab("settings"); return; }
   var exam = $("sExam").value;
   if (exam === "__new__") exam = $("sExamNew").value.trim();
-  var name = $("sName").value.trim();
-  var cls = $("sClass").value.trim();
+  var name = ($("sName").value || state.myName || "").trim();
+  var cls = myClass();
   if (!exam){ toast("考试名称没填"); return; }
-  if (!name){ toast("姓名没填"); return; }
+  if (!cls || !name){ toast("先在入口填班级和姓名"); showGate(); return; }
 
   var scores = {}, empty = 0;
   var inputs = $("sGrid").querySelectorAll("input[data-subj]");
@@ -777,11 +975,10 @@ $("btnSubmit").onclick = async function(){
   try{
     await ensureExam(exam);
     await insertSub(exam, name, scores, cls);
-    try{ localStorage.setItem(LS_CLASS, cls); }catch(e){}
     toast("已提交：" + name + " · " + exam);
     $("sName").value = "";
     for (var j=0;j<inputs.length;j++) inputs[j].value = "";
-    if (loggedIn()) { fetchSubs().then(function(){ /* 刷新缓存 */ }); }
+    fetchSubs().then(function(){ cacheSave(); }).catch(function(){});
   }catch(e){
     toast("提交失败：" + e.message);
   }finally{
@@ -826,11 +1023,14 @@ function renderRank(){
     box.innerHTML = '<tr><td><div class="emptytip">还没有数据</div></td></tr>';
     return;
   }
-  var rows = ranked(pick);
-  var allNames = dedupe(subsOfExam(pick)).length;
-  $("rankMeta").textContent = rows.length + "/" + allNames + " 人有成绩";
+  ensureOwnerClass();
+  fillRankCls();
+  var vc = viewClass();
+  var rows = ranked(pick, vc);
+  var allNames = dedupe(subsOfExam(pick, vc)).length;
+  $("rankMeta").textContent = (vc ? vc + " · " : "全部班级 · ") + rows.length + "/" + allNames + " 人有成绩";
   if (!rows.length){
-    box.innerHTML = '<tr><td><div class="emptytip">这场考试还没有成绩</div></td></tr>';
+    box.innerHTML = '<tr><td><div class="emptytip">' + (vc ? esc(vc) : "全部班级") + ' 这场考试还没有成绩</div></td></tr>';
     return;
   }
   var totalFull = SUBJ.reduce(function(a,s){ return a + state.full[s]; }, 0);
@@ -893,7 +1093,7 @@ function renderRank(){
   th2.appendChild(hr); t2.appendChild(th2);
   var tb2 = el("tbody");
   SUBJ.forEach(function(s){
-    var st = subjStat(pick, s);
+    var st = subjStat(pick, s, vc);
     var tr = el("tr");
     tr.appendChild(el("td", "name", esc(s)));
     if (!st){
@@ -903,7 +1103,10 @@ function renderRank(){
       tr.appendChild(el("td", null, fmt(st.max)));
       tr.appendChild(el("td", null, fmt(st.min)));
       tr.appendChild(el("td", null, fmt(st.pass, 0) + "%"));
-      tr.appendChild(el("td", null, fmt(st.good, 0) + "%"));
+      var gd = el("td", null, fmt(st.good, 0) + "%");
+      gd.title = "优秀最低分 " + fmt(st.line) + " 分";
+      gd.appendChild(el("div", "small muted", "≥" + fmt(st.line)));
+      tr.appendChild(gd);
     }
     tb2.appendChild(tr);
   });
@@ -911,6 +1114,24 @@ function renderRank(){
   subjWrap.appendChild(t2);
 }
 $("rankExam").onchange = function(){ cur.rankExam = this.value; renderRank(); };
+function fillRankCls(){
+  var sel = $("rankCls");
+  if (!sel) return;
+  if (!isOwner()){ sel.style.display = "none"; return; }
+  sel.style.display = "";
+  var list = allClasses();
+  var want = state.admClass && state.admClass !== "__none__" ? state.admClass : (list[0] || "all");
+  sel.innerHTML = "";
+  var oAll = el("option", null, "全部班级"); oAll.value = "all"; sel.appendChild(oAll);
+  list.forEach(function(c){
+    var o = el("option", null, esc(c)); o.value = c; sel.appendChild(o);
+  });
+  sel.value = want;
+}
+$("rankCls").onchange = function(){
+  state.admClass = this.value;
+  renderRank();
+};
 
 /* ================== 折线图 ================== */
 function lineChart(labels, series){
@@ -967,7 +1188,8 @@ function lineChart(labels, series){
 /* ================== 趋势页 ================== */
 function renderTrend(){
   if (!loggedIn()) return;
-  var names = namesInExams();
+  var ec = effClass();
+  var names = namesInExams(ec);
   var pSel = $("trendPerson");
   if (!names.length){
     pSel.innerHTML = "";
@@ -1006,7 +1228,7 @@ function renderTrend(){
   var labels = [], mine = [], cls = [];
   exams.forEach(function(ex){
     labels.push(ex.length > 5 ? ex.slice(0,5) + "…" : ex);
-    var sub = null, list = dedupe(subsOfExam(ex));
+    var sub = null, list = dedupe(subsOfExam(ex, ec));
     for (var i=0;i<list.length;i++) if (list[i].name === cur.trendPerson){ sub = list[i]; break; }
     if (cur.trendSubject === "总分"){
       mine.push(sub ? totalOf(sub).total : null);
@@ -1054,6 +1276,191 @@ function renderTrend(){
 }
 $("trendPerson").onchange = function(){ cur.trendPerson = this.value; renderTrend(); };
 $("trendSubject").onchange = function(){ cur.trendSubject = this.value; renderTrend(); };
+
+/* ================== 不会题板 ================== */
+async function fetchQuestions(){
+  var rows = await api("/rest/v1/questions?select=id,created_at,class,name,text,image&order=created_at.desc&limit=40");
+  state.questions = rows || [];
+  return state.questions;
+}
+async function fetchAnswers(){
+  var rows = await api("/rest/v1/answers?select=id,created_at,qid,class,name,text&order=created_at.asc");
+  state.answers = rows || [];
+  return state.answers;
+}
+async function loadBoard(){
+  if (!cfgReady()) return;
+  try{
+    await fetchQuestions();
+    await fetchAnswers();
+  }catch(e){ console.warn(e); }
+  renderBoard();
+}
+function canModerate(cls){
+  if (!isAdmin()) return false;
+  if (isOwner()) return true;
+  return (cls || "") === (state.sess.cls || "");
+}
+function whenText(t){
+  if (!t) return "";
+  try{
+    var d = new Date(t);
+    return (d.getMonth()+1) + "/" + d.getDate() + " " + ("0"+d.getHours()).slice(-2) + ":" + ("0"+d.getMinutes()).slice(-2);
+  }catch(e){ return ""; }
+}
+function renderBoard(){
+  var box = $("boardList");
+  if (!box) return;
+  var tag = $("boardCls");
+  if (tag) tag.textContent = "共 " + state.questions.length + " 条";
+  var w = $("bWho");
+  if (w) w.textContent = (myClass() || "未选班级") + " · " + (state.myName || "未填姓名");
+  box.innerHTML = "";
+  if (!state.questions.length){
+    box.innerHTML = '<div class="emptytip">还没有人发不会的题，做第一个吧</div>';
+    return;
+  }
+  state.questions.forEach(function(q){
+    var card = el("div", "qcard");
+    card.style.border = "1px solid rgba(255,255,255,.09)";
+    card.style.borderRadius = "10px";
+    card.style.padding = "10px 12px";
+    card.style.marginBottom = "10px";
+
+    var head = el("div", "row between");
+    var who = el("div");
+    who.innerHTML = "<strong>" + esc(q.name || "匿名") + "</strong> " +
+      '<span class="pill">' + esc(q["class"] || "未分班") + "</span> " +
+      '<span class="small muted">' + esc(whenText(q.created_at)) + "</span>";
+    head.appendChild(who);
+    if (canModerate(q["class"])){
+      var del = el("button", "btn danger sm", "删帖");
+      del.onclick = async function(){
+        if (!confirm("删掉这条不会题和它的所有回答？")) return;
+        try{ await api("/rest/v1/answers?qid=eq." + encodeURIComponent(q.id), { method: "DELETE" }); }catch(e){}
+        try{
+          await api("/rest/v1/questions?id=eq." + encodeURIComponent(q.id), { method: "DELETE" });
+          toast("已删除");
+          loadBoard();
+        }catch(e){ toast("删除失败：" + e.message); }
+      };
+      head.appendChild(del);
+    }
+    card.appendChild(head);
+
+    if (q.text){
+      var body = el("div");
+      body.style.marginTop = "8px";
+      body.style.whiteSpace = "pre-wrap";
+      body.textContent = q.text;
+      card.appendChild(body);
+    }
+    if (q.image){
+      var im = el("img");
+      im.src = q.image;
+      im.style.width = "100%";
+      im.style.marginTop = "8px";
+      im.style.borderRadius = "8px";
+      im.style.display = "block";
+      card.appendChild(im);
+    }
+
+    var ans = state.answers.filter(function(a){ return a.qid === q.id; });
+    var abox = el("div");
+    abox.style.marginTop = "8px";
+    abox.style.paddingLeft = "10px";
+    abox.style.borderLeft = "2px solid rgba(255,255,255,.10)";
+    if (ans.length){
+      ans.forEach(function(a){
+        var row = el("div");
+        row.style.marginBottom = "6px";
+        row.innerHTML = '<span class="small" style="color:var(--accent)">' + esc(a.name || "同学") + "</span>" +
+          ' <span class="small muted">' + esc(whenText(a.created_at)) + "</span>";
+        var body2 = el("div");
+        body2.style.whiteSpace = "pre-wrap";
+        body2.textContent = a.text;
+        row.appendChild(body2);
+        if (canModerate(a["class"])){
+          var d2 = el("button", "btn danger sm", "删");
+          d2.style.padding = "2px 8px";
+          d2.onclick = async function(){
+            if (!confirm("删掉这条回答？")) return;
+            try{
+              await api("/rest/v1/answers?id=eq." + encodeURIComponent(a.id), { method: "DELETE" });
+              toast("已删除");
+              loadBoard();
+            }catch(e){ toast("删除失败：" + e.message); }
+          };
+          row.appendChild(d2);
+        }
+        abox.appendChild(row);
+      });
+    } else {
+      abox.appendChild(el("div", "small muted", "还没有人回答"));
+    }
+    card.appendChild(abox);
+
+    var reply = el("div", "row");
+    reply.style.marginTop = "8px";
+    var inp = el("input");
+    inp.type = "text";
+    inp.placeholder = "写你的回答…";
+    inp.style.flex = "1";
+    var send = el("button", "btn sm", "回答");
+    send.onclick = async function(){
+      var txt = inp.value.trim();
+      if (!txt){ toast("先写内容"); return; }
+      if (!myClass() || !state.myName){ toast("先在上面填班级和姓名"); showGate(); return; }
+      send.disabled = true;
+      try{
+        await api("/rest/v1/answers", {
+          method: "POST",
+          headers: { "Prefer": "return=minimal" },
+          body: JSON.stringify([{ qid: q.id, "class": myClass(), name: state.myName, text: txt }])
+        });
+        inp.value = "";
+        toast("已回答");
+        loadBoard();
+      }catch(e){ toast("回答失败：" + e.message); }
+      send.disabled = false;
+    };
+    reply.appendChild(inp); reply.appendChild(send);
+    card.appendChild(reply);
+
+    box.appendChild(card);
+  });
+}
+$("bImg").onchange = function(){
+  var f = this.files && this.files[0];
+  if (!f) return;
+  pickImage(f, function(dataUrl){
+    state.pendingImg = dataUrl;
+    $("bImgTip").textContent = "已选图 " + Math.round((dataUrl.length/1024)) + "KB";
+  });
+  this.value = "";
+};
+$("btnPost").onclick = async function(){
+  if (!cfgReady()){ toast("还没连接数据库"); return; }
+  if (!myClass() || !state.myName){ toast("先填班级和姓名"); showGate(); return; }
+  var txt = $("bText").value.trim();
+  if (!txt && !state.pendingImg){ toast("写点说明或者传张图"); return; }
+  var btn = this;
+  btn.disabled = true; btn.textContent = "发布中…";
+  try{
+    await api("/rest/v1/questions", {
+      method: "POST",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify([{ "class": myClass(), name: state.myName, text: txt, image: state.pendingImg || "" }])
+    });
+    $("bText").value = "";
+    state.pendingImg = "";
+    $("bImgTip").textContent = "没选图";
+    toast("已发布");
+    loadBoard();
+  }catch(e){ toast("发布失败：" + e.message); }
+  btn.disabled = false; btn.textContent = "发布";
+};
+$("btnBoardRefresh").onclick = function(){ loadBoard(); toast("已刷新"); };
 
 /* ================== 管理页 ================== */
 $("btnLogin").onclick = async function(){
@@ -1121,9 +1528,33 @@ async function reloadAll(showToast){
 }
 
 var viewState = { openExams: {}, detail: {} };
+function fillAdminCls(){
+  var sel = $("adClassSel");
+  if (!sel) return;
+  var row = $("adClassRow");
+  if (!isOwner()){
+    if (row) row.style.display = "none";
+    return;
+  }
+  if (row) row.style.display = "";
+  var list = allClasses();
+  sel.innerHTML = "";
+  var oAll = el("option", null, "全部班级"); oAll.value = "all"; sel.appendChild(oAll);
+  list.forEach(function(c){
+    var o = el("option", null, esc(c)); o.value = c; sel.appendChild(o);
+  });
+  var none = el("option", null, "未分班"); none.value = "__none__"; sel.appendChild(none);
+  sel.value = state.admClass || "all";
+}
+$("adClassSel").onchange = function(){
+  state.admClass = this.value;
+  renderAdmin();
+};
 
 function renderAdmin(){
   if (!loggedIn()) return;
+  ensureOwnerClass();
+  fillAdminCls();
   var list = examsOfSubs();
   var pick = fillSelect($("adExam"), list, cur.exam || list[0]);
   cur.exam = pick;
@@ -1137,7 +1568,7 @@ function renderAdmin(){
   var kw = $("adFilter").value.trim();
   var totalPeople = 0;
   list.slice().reverse().forEach(function(exam){
-    var items = subsOfExam(exam);
+    var items = subsOfExam(exam).filter(matchesScope);
     if (kw) items = items.filter(function(s){ return s.name.indexOf(kw) >= 0; });
     items.sort(function(a,b){
       var ta = totalOf(a).total, tb = totalOf(b).total;
@@ -1279,7 +1710,8 @@ function renderAdmin(){
     box.appendChild(wrap);
   });
 
-  $("adCount").textContent = "全部考试（" + list.length + " 场 · " + totalPeople + " 条）";
+  var scTxt = isOwner() ? (state.admClass === "all" || !state.admClass ? "全部班级" : (state.admClass === "__none__" ? "未分班" : state.admClass)) : (state.sess.cls || "本班");
+  $("adCount").textContent = scTxt + " · " + list.length + " 场 · " + totalPeople + " 条";
   renderAdmins();
 }
 
@@ -1361,7 +1793,7 @@ async function renderAdmins(){
   box.innerHTML = '<div class="small muted">读取中…</div>';
   var rows = [];
   try{
-    rows = (await api("/rest/v1/admins?select=user_id,email,role&order=created_at.asc")) || [];
+    rows = (await api("/rest/v1/admins?select=user_id,email,role,class&order=created_at.asc")) || [];
   }catch(e){
     box.innerHTML = '<div class="small muted">读取失败：' + esc(e.message) + "</div>";
     return;
@@ -1373,6 +1805,7 @@ async function renderAdmins(){
     var who = el("div", "who", esc(a.email));
     row.appendChild(who);
     row.appendChild(el("span", "pill" + (a.role === "owner" ? " ok" : ""), a.role === "owner" ? "主管理员" : "副管理员"));
+    if (a.role !== "owner") row.appendChild(el("span", "pill", esc(a["class"] || "未设班级")));
     if (isOwner() && a.role !== "owner"){
       var b = el("button", "btn danger sm", "移除");
       b.onclick = async function(){
@@ -1389,19 +1822,20 @@ async function renderAdmins(){
   });
 }
 $("btnAddDeputy").onclick = async function(){
-  var em = $("dEmail").value.trim(), pw = $("dPass").value;
+  var em = $("dEmail").value.trim(), pw = $("dPass").value, dc = $("dClass").value.trim();
   if (!em || !pw){ toast("邮箱和密码都要填"); return; }
+  if (!dc){ toast("要填他负责的班级"); return; }
   if (pw.length < 6){ toast("密码至少 6 位"); return; }
   var btn = this;
   btn.disabled = true; btn.textContent = "创建中…";
   try{
     var res = await api("/rest/v1/rpc/create_deputy", {
       method: "POST",
-      body: JSON.stringify({ p_email: em, p_password: pw })
+      body: JSON.stringify({ p_email: em, p_password: pw, p_class: dc })
     });
     if (res && res.ok){
-      toast("已添加副管理员 " + em);
-      $("dEmail").value = ""; $("dPass").value = "";
+      toast("已添加副管理员 " + em + "（管 " + dc + "）");
+      $("dEmail").value = ""; $("dPass").value = ""; $("dClass").value = "";
       renderAdmins();
     } else {
       toast((res && res.msg) || "添加失败");
@@ -1488,7 +1922,7 @@ function download(name, content, type){
 $("btnCsvOut").onclick = function(){
   var exam = cur.exam;
   if (!exam){ toast("没有选考试"); return; }
-  var rows = ranked(exam);
+  var rows = ranked(exam, viewClass());
   var lines = [["名次","姓名","总分"].concat(SUBJ).join(",")];
   rows.forEach(function(r){
     var arr = [r.rank, r.name, r.total];
@@ -1686,16 +2120,23 @@ loadTheme();
 cacheLoad();
 var fromUrl = readCfgFromUrl();
 if (fromUrl) saveCfg();
+try{
+  state.myClass = localStorage.getItem(LS_GATE) || "";
+  state.myName = localStorage.getItem(LS_NAME) || "";
+}catch(e){}
 buildSubmitGrid();
 renderSubmitExamSelect();
-try{ var lastCls = localStorage.getItem(LS_CLASS); if (lastCls) $("sClass").value = lastCls; }catch(e){}
+syncClassTag();
+syncSubmitIdentity();
 renderSettings();
 refreshHeader();
+if (!myClass()) showGate();
 
 if (/(\?|&)admin(=|&|$)/.test(location.search)) switchTab("admin");
 
 if (cfgReady()){
   reloadAll(false);
+  loadBoard();
 } else {
   switchTab("settings");
   toast("先填数据库连接");
