@@ -310,10 +310,10 @@ input[type=file]::file-selector-button{
             <button class="btn ghost sm" id="btnDepReload">刷新</button>
           </div>
           <div class="row">
-            <input type="text" id="depPass" placeholder="初始密码（留空自动生成）" style="flex:1">
+            <input type="date" id="depExpire" style="flex:1" title="到期时间，留空＝不自动删除">
           </div>
           <div class="row" style="margin-top:8px">
-            <button class="btn sm" id="btnDepPick">设为副管理员</button>
+            <button class="btn sm" id="btnDepPick">立刻设为副管理员</button>
           </div>
           <div id="depResult" class="small" style="margin-top:8px"></div>
           <details style="margin-top:10px">
@@ -618,12 +618,6 @@ function loadSess(){
     if (!raw) return;
     var o = JSON.parse(raw);
     if (!o || !o.token) return;
-    // 副管理员 30 天到期自动退出
-    if (o.role === "admin" && o.loginAt && (Date.now() - o.loginAt) > DEPUTY_DAYS * 86400000){
-      try{ localStorage.removeItem(SS_SESS); sessionStorage.removeItem(SS_SESS); }catch(e){}
-      state.sessExpired = true;
-      return;
-    }
     state.sess = o;
   }catch(e){}
 }
@@ -720,6 +714,8 @@ async function fetchMyRole(){
   state.sess.cls = (o && o["class"]) || "";
   state.sess.byEmail = (o && o.by_email) || "";
   state.sess.noticeSeen = !!(o && o.notice_seen);
+  state.sess.expireAt = (o && o.expire_at) || null;
+  state.sess.nm = (o && o.name) || "";
   saveSess(state.sess);
   return r;
 }
@@ -1648,6 +1644,14 @@ $("btnLogin").onclick = async function(){
         try{ await fetchSubs(); }catch(e){}
       }
     }
+    try{ await api("/rest/v1/rpc/purge_expired", { method: "POST", body: "{}" }); }catch(e){}
+    try{ await fetchMyRole(); }catch(e){}
+    if (role() === "admin" && state.sess && state.sess.expireAt && new Date(state.sess.expireAt).getTime() < Date.now()){
+      logout();
+      toast("你的副管理员权限已被主管理员设定到期，现在已删除，请找主管理员重新任命");
+      switchTab("submit");
+      return;
+    }
     await checkNotice();
     refreshHeader();
     renderAdmin();
@@ -2005,9 +2009,40 @@ async function renderAdmins(){
       row.appendChild(pw);
     }
     if (isOwner() && a.role !== "owner"){
-      var b = el("button", "btn danger sm", "移除");
+      var ex = el("div", "small muted", a.expire_at ? "到期自动删除：" + new Date(a.expire_at).toLocaleDateString() : "未设到期（永久）");
+      ex.style.width = "100%";
+      row.appendChild(ex);
+      var bSet = el("button", "btn ghost sm", "设到期");
+      bSet.onclick = async function(){
+        var cur = a.expire_at ? new Date(a.expire_at).toISOString().slice(0,10) : "";
+        var v = prompt("设定「" + (a.name || a.login_code || a.email) + "」的权限到期日（YYYY-MM-DD）：\n留空 = 取消到期（永久有效）", cur);
+        if (v == null) return;
+        v = clean(v, 10);
+        var when = v ? new Date(v + "T23:59:59") : null;
+        if (v && isNaN(when.getTime())){ toast("日期格式不对，要 2027-01-31 这样"); return; }
+        try{
+          await api("/rest/v1/rpc/set_deputy_expire", { method: "POST", body: JSON.stringify({ p_uid: a.user_id, p_when: when ? when.toISOString() : null }) });
+          toast(v ? "已设到期：" + v : "已取消到期（永久有效）");
+          renderAdmins();
+        }catch(e){ toast("设定失败：" + e.message); }
+      };
+      row.appendChild(bSet);
+
+      var bDel = el("button", "btn danger sm", "删除账号");
+      bDel.onclick = async function(){
+        if (!confirm("删除「" + (a.name || a.login_code || a.email) + "」这个副管理员账号？\n账号和密码一起作废，他以后再也不能登录。")) return;
+        try{
+          var r2 = await api("/rest/v1/rpc/delete_deputy", { method: "POST", body: JSON.stringify({ p_uid: a.user_id }) });
+          if (r2 && r2.ok === false){ toast(r2.msg || "删除失败"); return; }
+          toast("账号已删除");
+          renderAdmins();
+        }catch(e){ toast("删除失败：" + e.message); }
+      };
+      row.appendChild(bDel);
+
+      var b = el("button", "btn ghost sm", "只收权限");
       b.onclick = async function(){
-        if (!confirm("取消「" + a.email + "」的管理员权限？他之后只能提交，不能看和管理成绩。")) return;
+        if (!confirm("取消「" + (a.name || a.login_code || a.email) + "」的管理员权限？账号还留着，但他之后只能提交，不能管理。")) return;
         try{
           await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(a.user_id), { method: "DELETE" });
           toast("已移除该管理员");
@@ -2065,9 +2100,9 @@ $("btnDepPick").onclick = async function(){
   if (!v){ toast("先选一个人"); return; }
   var parts = v.split("|"), dc = parts[0] || "", nm = parts[1] || "";
   if (!nm){ toast("先选一个人"); return; }
-  var pw = $("depPass").value.trim();
-  if (pw && pw.length < 6){ toast("密码至少 6 位"); return; }
-  if (!pw) pw = "bj" + Math.random().toString(36).slice(2, 8);
+  var pw = "bj" + Math.random().toString(36).slice(2, 8);
+  var ex = $("depExpire").value || "";
+  var exISO = ex ? new Date(ex + "T23:59:59").toISOString() : null;
   var em = "u" + Math.random().toString(36).slice(2, 10) + "@class.local";
   var btn = this;
   btn.disabled = true; btn.textContent = "创建中…";
@@ -2075,18 +2110,20 @@ $("btnDepPick").onclick = async function(){
   try{
     var res = await api("/rest/v1/rpc/create_deputy", {
       method: "POST",
-      body: JSON.stringify({ p_email: em, p_password: pw, p_class: dc, p_name: nm })
+      body: JSON.stringify({ p_email: em, p_password: pw, p_class: dc, p_name: nm, p_expire: exISO })
     });
     if (res && res.ok){
-      out.innerHTML = "已设好：<strong>" + esc(nm) + "</strong>（" + esc(dc || "未分班") + "）<br>登录账号：<strong>" + esc(res.login || (dc + nm)) + "</strong><br>密码：<strong>" + esc(pw) + "</strong><br><span class='muted'>把这两项告诉他，他就能登录管理了。</span>";
-      $("depPass").value = "";
+      out.innerHTML = "已设好：<strong>" + esc(nm) + "</strong>（" + esc(dc || "未分班") + "）<br>登录账号：<strong>" + esc(res.login || (dc + nm)) + "</strong><br>密码：<strong>" + esc(pw) + "</strong>" +
+        (ex ? "<br>到期后自动删除：" + esc(ex) : "<br><span class='muted'>没有设到期，永久有效（随时可删）</span>") +
+        "<br><span class='muted'>把账号和密码告诉他，他就能登录管理了。</span>";
+      $("depExpire").value = "";
       await renderAdmins();
       refreshDepPick();
     } else {
       toast((res && res.msg) || "添加失败");
     }
   }catch(e){ toast("添加失败：" + e.message); }
-  btn.disabled = false; btn.textContent = "设为副管理员";
+  btn.disabled = false; btn.textContent = "立刻设为副管理员";
 };
 
 $("btnAddDeputy").onclick = async function(){
