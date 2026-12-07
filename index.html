@@ -123,6 +123,8 @@ pre.sql{background:#0b0f14;border:1px solid var(--line);border-radius:8px;paddin
 .sitefoot{max-width:900px;margin:0 auto;padding:6px 14px 24px;text-align:center;font-size:11px;color:var(--dim);line-height:1.8}
 .sitefoot .sep{opacity:.5;margin:0 6px}
 .sitefoot a{color:var(--dim);text-decoration:underline}
+#notice{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(6,9,14,.82);backdrop-filter:blur(3px);padding:20px}
+#notice .gatebox{max-width:400px}
 #wall{position:fixed;inset:0;background-size:cover;background-position:center;opacity:.35;z-index:-1;pointer-events:none}
 .swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer}
 .swatch.on{border-color:#fff}
@@ -147,6 +149,13 @@ input[type=file]::file-selector-button{
       免责声明：本系统仅用于班级内部成绩登记与学习交流，成绩由同学自行提交，仅供参考，不作为学校官方成绩依据；请勿用于商业用途或对外发布他人成绩。
       <br><span class="muted">© 2026 relax1213 · github.com/relax1213</span>
     </p>
+  </div>
+</div>
+<div id="notice" style="display:none">
+  <div class="gatebox">
+    <h2 id="ntTitle">你被任命为副管理员</h2>
+    <p class="hint" id="ntText" style="margin-top:10px;line-height:1.8"></p>
+    <button class="btn" id="ntOk" style="width:100%;margin-top:16px">知道了</button>
   </div>
 </div>
 <header>
@@ -308,6 +317,20 @@ input[type=file]::file-selector-button{
           <div class="row" style="margin-top:8px">
             <button class="btn sm" id="btnAddDeputy">添加副管理员</button>
           </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong>我的身份</strong>
+        <p class="hint">提交和发帖时显示的名字、班级。管理员可以改自己的。</p>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="meName" placeholder="我的姓名" style="flex:1">
+        </div>
+        <div class="row">
+          <input type="text" id="meClass" placeholder="我的班级（如 715，可留空）" style="flex:1">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm" id="btnSaveMe">保存我的身份</button>
         </div>
       </div>
 
@@ -681,6 +704,8 @@ async function fetchMyRole(){
   var r = (o && o.role) || null;
   state.sess.role = r;
   state.sess.cls = (o && o["class"]) || "";
+  state.sess.byEmail = (o && o.by_email) || "";
+  state.sess.noticeSeen = !!(o && o.notice_seen);
   saveSess(state.sess);
   return r;
 }
@@ -1529,6 +1554,44 @@ $("btnPost").onclick = async function(){
 };
 $("btnBoardRefresh").onclick = function(){ loadBoard(); toast("已刷新"); };
 
+/* ================== 任命提示 ================== */
+function showNotice(){
+  var n = $("notice");
+  if (!n) return;
+  n.style.display = "flex";
+  $("ntText").innerHTML = "主管理员 <strong>" + esc(state.sess.byEmail || "admin") + "</strong> 把你设成了副管理员，负责班级 <strong>" +
+    esc(state.sess.cls || "（未设置）") + "</strong>。<br>你现在可以改分、改名、改班级、删记录，也能删本班的帖子和评论。";
+}
+$("ntOk").onclick = async function(){
+  $("notice").style.display = "none";
+  try{ await api("/rest/v1/rpc/ack_notice", { method: "POST", body: "{}" }); }catch(e){}
+  state.sess.noticeSeen = true;
+  saveSess(state.sess);
+};
+async function checkNotice(){
+  if (!isAdmin() || role() === "owner") return;
+  if (state.sess.noticeSeen) return;
+  showNotice();
+}
+
+/* ================== 我的身份 ================== */
+$("btnSaveMe").onclick = function(){
+  var nm = clean($("meName").value, 20);
+  var cl = clean($("meClass").value, 20);
+  if (!nm){ toast("姓名不能为空"); return; }
+  state.myName = nm;
+  state.myClass = cl;
+  try{
+    localStorage.setItem(LS_NAME, nm);
+    localStorage.setItem(LS_GATE, cl);
+  }catch(e){}
+  $("sName").value = nm;
+  $("sClass").value = cl;
+  syncClassTag();
+  syncSubmitIdentity();
+  toast("已保存，之后提交和发帖都用这个名字");
+};
+
 /* ================== 版权 / 免责 ================== */
 var DISC_TEXT = "免责声明\n\n" +
   "1. 本系统是个人免费做的班级成绩登记工具，仅用于班级内部学习交流。\n" +
@@ -1563,6 +1626,7 @@ $("btnLogin").onclick = async function(){
         try{ await fetchSubs(); }catch(e){}
       }
     }
+    await checkNotice();
     refreshHeader();
     renderAdmin();
     switchTab("admin");
@@ -1587,7 +1651,7 @@ async function reloadAll(showToast){
   try{
     await fetchExams();
     if (loggedIn()){
-      try{ var r0 = await fetchMyRole(); if (!r0){ logout(); refreshHeader(); toast("管理权限已被取消"); } }catch(e){}
+      try{ var r0 = await fetchMyRole(); if (!r0){ logout(); refreshHeader(); toast("管理权限已被取消"); } else checkNotice(); }catch(e){}
     }
     try{ await fetchSubs(); }catch(e){}
     if (!state.subs.length){
@@ -1632,6 +1696,8 @@ function renderAdmin(){
   if (!loggedIn()) return;
   ensureOwnerClass();
   fillAdminCls();
+  if ($("meName")) $("meName").value = state.myName || "";
+  if ($("meClass")) $("meClass").value = myClass();
   var list = examsOfSubs();
   var pick = fillSelect($("adExam"), list, cur.exam || list[0]);
   cur.exam = pick;
@@ -1731,10 +1797,18 @@ function renderAdmin(){
         if (v == null) return;
         var nv = clean(v, 20);
         try{
+          var moved = 0;
+          var list0 = state.subs.filter(function(x){
+            return (x["class"] || "") === (s["class"] || "") && x.name === s.name && x.id !== s.id;
+          });
+          for (var i0=0;i0<list0.length;i0++){
+            await patchSub(list0[i0].id, { "class": nv, updated_at: new Date().toISOString() });
+            moved++;
+          }
           await patchSub(s.id, { "class": nv, updated_at: new Date().toISOString() });
           await fetchSubs();
           renderAdmin();
-          toast("班级已改为 " + (nv || "（空）"));
+          toast("班级已改为 " + (nv || "（空）") + (moved ? "（连同其他 " + moved + " 场）" : ""));
         }catch(e){ toast("改班级失败：" + e.message); }
       };
       row.appendChild(bCls);
@@ -1846,10 +1920,21 @@ function openEditor(sub){
     }
     bSave.disabled = true;
     try{
-      await patchSub(sub.id, { name: newName, scores: scores, "class": clean(clsInp.value, 20), updated_at: new Date().toISOString() });
+      var newCls = clean(clsInp.value, 20);
+      await patchSub(sub.id, { name: newName, scores: scores, "class": newCls, updated_at: new Date().toISOString() });
+      var renamed = 0;
+      var others = newName !== sub.name ? state.subs.filter(function(x){
+        return (x["class"] || "") === (sub["class"] || "") && x.name === sub.name && x.id !== sub.id;
+      }) : [];
+      for (var k0=0;k0<others.length;k0++){
+        try{
+          await patchSub(others[k0].id, { name: newName, updated_at: new Date().toISOString() });
+          renamed++;
+        }catch(e2){ toast("有一场没改成功：" + e2.message); }
+      }
       await fetchSubs();
       renderAdmin();
-      toast(newName !== sub.name ? "已保存（姓名改为 " + newName + "）" : "已保存");
+      toast(newName !== sub.name ? "已保存（姓名改为 " + newName + (renamed ? "，另 " + renamed + " 场同步" : "") + "）" : "已保存");
     }catch(e){ toast("保存失败：" + e.message); }
     bSave.disabled = false;
   };
