@@ -260,9 +260,9 @@ input[type=file]::file-selector-button{
     </div>
 
     <div class="card">
-      <strong>满分设置</strong>
+      <strong>满分与优秀线</strong>
       <div class="statgrid" id="fullGrid" style="grid-template-columns:repeat(2,1fr)"></div>
-      <p class="hint">及格线 60%，优秀线 85%。只影响统计和校验，不改已存数据。</p>
+      <p class="hint">及格线统一 60%；优秀线按科目单独设（语文默认 80%，其余 85%）。只影响统计与颜色，不改已存数据。</p>
     </div>
 
     <div class="card">
@@ -291,6 +291,8 @@ input[type=file]::file-selector-button{
 var SUBJ = ["语文","数学","英语","道德与法治","历史","地理","生物"];
 var SHORT = {"语文":"语","数学":"数","英语":"英","道德与法治":"道法","历史":"史","地理":"地","生物":"生"};
 var DEF_FULL = {"语文":120,"数学":120,"英语":120,"道德与法治":100,"历史":100,"地理":100,"生物":100};
+var DEF_GOOD = {"语文":80,"数学":85,"英语":85,"道德与法治":85,"历史":85,"地理":85,"生物":85};
+var LS_GOOD = "cgs_good_v2";
 
 /* 也可以直接把地址和 key 写在这里，省得每台设备都填一遍 */
 var CFG_URL = "https://rsmkzjhfepexnsbdrdaw.supabase.co";
@@ -345,6 +347,7 @@ var SQL_TEXT = [
 var state = {
   cfg: { url: CFG_URL, key: CFG_KEY },
   full: JSON.parse(JSON.stringify(DEF_FULL)),
+  good: JSON.parse(JSON.stringify(DEF_GOOD)),
   sess: null,
   exams: [],
   subs: []
@@ -401,12 +404,18 @@ function loadCfg(){
       var ff = JSON.parse(f);
       SUBJ.forEach(function(s){ if (typeof ff[s] === "number" && ff[s] > 0) state.full[s] = ff[s]; });
     }
+    var gr = localStorage.getItem(LS_GOOD);
+    if (gr){
+      var gg = JSON.parse(gr);
+      SUBJ.forEach(function(s){ if (typeof gg[s] === "number" && gg[s] > 0) state.good[s] = gg[s]; });
+    }
   }catch(e){ console.warn(e); }
 }
 function saveCfg(){
   try{
     localStorage.setItem(LS_CFG, JSON.stringify(state.cfg));
     localStorage.setItem(LS_FULL, JSON.stringify(state.full));
+    localStorage.setItem(LS_GOOD, JSON.stringify(state.good));
   }catch(e){ console.warn(e); }
 }
 function cfgReady(){ return !!(state.cfg.url && state.cfg.key); }
@@ -597,7 +606,7 @@ function subjStat(exam, subj){
     if (v > max) max = v;
     if (v < min) min = v;
     if (v >= full * 0.6) pass++;
-    if (v >= full * 0.85) good++;
+    if (v >= full * ((state.good[subj] || 85) / 100)) good++;
   });
   return { n: arr.length, avg: sum/arr.length, max: max, min: min, pass: pass/arr.length*100, good: good/arr.length*100 };
 }
@@ -813,7 +822,7 @@ function renderRank(){
       if (v == null) td.innerHTML = '<span class="muted">—</span>';
       else {
         td.textContent = fmt(v);
-        if (v >= state.full[s] * 0.85) td.style.color = "var(--ok)";
+        if (v >= state.full[s] * ((state.good[s] || 85) / 100)) td.style.color = "var(--ok)";
         else if (v < state.full[s] * 0.6) td.style.color = "var(--bad)";
       }
       tr.appendChild(td);
@@ -1376,6 +1385,25 @@ function renderSettings(){
       toast(s + " 满分改成 " + v);
     };
     d.appendChild(inp);
+
+    var lab = el("label", "small muted", "优秀线 %");
+    lab.style.display = "block";
+    lab.style.marginTop = "8px";
+    d.appendChild(lab);
+    var ginp = el("input");
+    ginp.type = "number";
+    ginp.min = "1";
+    ginp.max = "100";
+    ginp.value = state.good[s];
+    ginp.style.width = "100%";
+    ginp.onchange = function(){
+      var gv = Number(this.value);
+      if (!isFinite(gv) || gv <= 0 || gv > 100){ toast("要 1~100 之间"); this.value = state.good[s]; return; }
+      state.good[s] = gv;
+      saveCfg();
+      toast(s + " 优秀线改成 " + gv + "%");
+    };
+    d.appendChild(ginp);
     g.appendChild(d);
   });
 }
