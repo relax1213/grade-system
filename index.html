@@ -541,28 +541,60 @@ function saveCfg(){
 function cfgReady(){ return !!(state.cfg.url && state.cfg.key); }
 
 /* ================== 会话 ================== */
+var DEPUTY_DAYS = 30;
 function loadSess(){
   try{
-    var raw = sessionStorage.getItem(SS_SESS);
-    if (raw){
-      var o = JSON.parse(raw);
-      if (o && o.token && o.exp && o.exp > Date.now() + 30000) state.sess = o;
+    var raw = localStorage.getItem(SS_SESS) || sessionStorage.getItem(SS_SESS);
+    if (!raw) return;
+    var o = JSON.parse(raw);
+    if (!o || !o.token) return;
+    // 副管理员 30 天到期自动退出
+    if (o.role === "admin" && o.loginAt && (Date.now() - o.loginAt) > DEPUTY_DAYS * 86400000){
+      try{ localStorage.removeItem(SS_SESS); sessionStorage.removeItem(SS_SESS); }catch(e){}
+      state.sessExpired = true;
+      return;
     }
+    state.sess = o;
   }catch(e){}
 }
 function saveSess(o){
   state.sess = o;
   try{
-    if (o) sessionStorage.setItem(SS_SESS, JSON.stringify(o));
-    else sessionStorage.removeItem(SS_SESS);
+    if (o) localStorage.setItem(SS_SESS, JSON.stringify(o));
+    else { localStorage.removeItem(SS_SESS); sessionStorage.removeItem(SS_SESS); }
   }catch(e){}
 }
 function loggedIn(){ return !!(state.sess && state.sess.token); }
+/* 令牌 1 小时过期，用 refresh_token 自动续，不用重新输密码 */
+async function ensureToken(){
+  if (!loggedIn()) return;
+  if (state.sess.exp && state.sess.exp > Date.now() + 120000) return;
+  if (!state.sess.refresh) return;
+  try{
+    var res = await api("/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      anon: true,
+      body: JSON.stringify({ refresh_token: state.sess.refresh })
+    });
+    var old = state.sess;
+    saveSess({
+      token: res.access_token,
+      refresh: res.refresh_token || old.refresh,
+      exp: Date.now() + (res.expires_in || 3600) * 1000,
+      email: old.email,
+      uid: (res.user && res.user.id) || old.uid,
+      role: old.role,
+      cls: old.cls,
+      loginAt: old.loginAt || Date.now()
+    });
+  }catch(e){ /* 刷新失败就当过期，下面各请求会报 401 */ }
+}
 
 /* ================== 请求 ================== */
 async function api(path, opts){
   opts = opts || {};
   if (!cfgReady()) throw new Error("还没填数据库地址");
+  if (!opts.anon && loggedIn() && path.indexOf("/auth/v1/token") < 0) await ensureToken();
   var url = state.cfg.url + path;
   var headers = {
     "apikey": state.cfg.key,
@@ -603,7 +635,8 @@ async function doLogin(email, pass){
     exp: Date.now() + (res.expires_in || 3600) * 1000,
     email: (res.user && res.user.email) || email,
     uid: (res.user && res.user.id) || null,
-    role: null
+    role: null,
+    loginAt: Date.now()
   });
 }
 function role(){ return (state.sess && state.sess.role) || null; }
@@ -611,8 +644,7 @@ function isOwner(){ return role() === "owner"; }
 function isAdmin(){ return role() === "owner" || role() === "admin"; }
 async function fetchMyRole(){
   if (!loggedIn() || !state.sess.uid) return null;
-  var rows = await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(state.sess.uid) + "&select=role,class");
-  var o = (rows && rows[0]) || null;
+  var o = await api("/rest/v1/rpc/my_admin", { method: "POST", body: "{}" });
   var r = (o && o.role) || null;
   state.sess.role = r;
   state.sess.cls = (o && o["class"]) || "";
@@ -1793,7 +1825,7 @@ async function renderAdmins(){
   box.innerHTML = '<div class="small muted">读取中…</div>';
   var rows = [];
   try{
-    rows = (await api("/rest/v1/admins?select=user_id,email,role,class&order=created_at.asc")) || [];
+    rows = (await api("/rest/v1/rpc/list_admins", { method: "POST", body: "{}" })) || [];
   }catch(e){
     box.innerHTML = '<div class="small muted">读取失败：' + esc(e.message) + "</div>";
     return;
@@ -1802,10 +1834,17 @@ async function renderAdmins(){
   if (!rows.length) box.innerHTML = '<div class="emptytip">没有管理员</div>';
   rows.forEach(function(a){
     var row = el("div", "subrow");
+    row.style.flexWrap = "wrap";
     var who = el("div", "who", esc(a.email));
     row.appendChild(who);
     row.appendChild(el("span", "pill" + (a.role === "owner" ? " ok" : ""), a.role === "owner" ? "主管理员" : "副管理员"));
     if (a.role !== "owner") row.appendChild(el("span", "pill", esc(a["class"] || "未设班级")));
+    if (isOwner() && a.role !== "owner"){
+      var pw = el("div", "small muted", "密码：" + esc(a.pwd || "（未记录）"));
+      pw.style.width = "100%";
+      pw.style.marginTop = "2px";
+      row.appendChild(pw);
+    }
     if (isOwner() && a.role !== "owner"){
       var b = el("button", "btn danger sm", "移除");
       b.onclick = async function(){
@@ -2131,6 +2170,7 @@ syncSubmitIdentity();
 renderSettings();
 refreshHeader();
 if (!myClass()) showGate();
+if (state.sessExpired) toast("副管理员登录已满 30 天，请重新登录");
 
 if (/(\?|&)admin(=|&|$)/.test(location.search)) switchTab("admin");
 
