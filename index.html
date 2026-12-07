@@ -110,6 +110,9 @@ pre.sql{background:#0b0f14;border:1px solid var(--line);border-radius:8px;paddin
   box-shadow:0 6px 24px rgba(0,0,0,.45);pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center
 }
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#wall{position:fixed;inset:0;background-size:cover;background-position:center;opacity:.35;z-index:-1;pointer-events:none}
+.swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.swatch.on{border-color:#fff}
 input[type=file]{color:var(--dim);font-size:12px}
 input[type=file]::file-selector-button{
   background:var(--bg3);color:var(--txt);border:1px solid var(--line);border-radius:7px;
@@ -118,7 +121,7 @@ input[type=file]::file-selector-button{
 </style>
 </head>
 <body>
-
+<div id="wall"></div>
 <header>
   <div class="brand">
     <div>
@@ -146,6 +149,9 @@ input[type=file]::file-selector-button{
       </div>
       <div class="row">
         <input type="text" id="sName" placeholder="姓名" style="flex:1">
+      </div>
+      <div class="row">
+        <input type="text" id="sClass" placeholder="班级（如 初一3班）" style="flex:1">
       </div>
       <div class="sgrid" id="sGrid" style="margin-top:10px"></div>
       <div class="row" style="margin-top:12px">
@@ -222,9 +228,29 @@ input[type=file]::file-selector-button{
         <div id="adList" style="margin-top:10px"></div>
       </div>
 
+      <div class="card" id="adminsCard">
+        <div class="row between">
+          <strong>管理员</strong>
+          <span class="small muted" id="myRoleTag"></span>
+        </div>
+        <div id="adminUsers" style="margin-top:8px"></div>
+        <div id="addDeputyBox" style="display:none;margin-top:10px">
+          <p class="hint" style="margin-top:0">给同学开一个副管理员：填邮箱和初始密码即可，他会立刻拥有管理权限（改分、改班级、删记录），但不能增删管理员。</p>
+          <div class="row" style="margin-top:8px">
+            <input type="email" id="dEmail" placeholder="副管理员邮箱" style="flex:1">
+          </div>
+          <div class="row">
+            <input type="password" id="dPass" placeholder="初始密码（至少 6 位）" style="flex:1">
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn sm" id="btnAddDeputy">添加副管理员</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <strong>批量录入</strong>
-        <p class="hint">粘贴表格，首行表头：姓名,语文,数学,英语,道德与法治,历史,地理,生物。直接写进当前考试。</p>
+        <p class="hint">粘贴表格，首行表头：姓名,班级,语文,数学,英语,道德与法治,历史,地理,生物（班级可省）。直接写进当前考试。</p>
         <textarea id="bulkBox" rows="5" placeholder="姓名,语文,数学,英语,道德与法治,历史,地理,生物" style="margin-top:8px"></textarea>
         <div class="row" style="margin-top:8px">
           <button class="btn sm" id="btnBulk">导入到当前考试</button>
@@ -235,7 +261,7 @@ input[type=file]::file-selector-button{
 
   <!-- ===== 设置 ===== -->
   <section class="pane" id="pane-settings">
-    <div class="card">
+    <div class="card" id="connCard">
       <strong>数据库连接</strong>
       <p class="hint">填 Supabase 项目的地址和 anon key。填好后点保存，全站生效。</p>
       <div class="row" style="margin-top:10px">
@@ -250,7 +276,7 @@ input[type=file]::file-selector-button{
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="shareCard">
       <strong>分享给同学</strong>
       <p class="hint">这个链接里已经带上了数据库地址，别人点开就能直接提交，不用自己填。保存连接后链接才会出现。</p>
       <input type="text" id="shareLink" readonly placeholder="先保存连接" style="width:100%;margin-top:8px">
@@ -259,13 +285,13 @@ input[type=file]::file-selector-button{
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="fullCard">
       <strong>满分与优秀线</strong>
       <div class="statgrid" id="fullGrid" style="grid-template-columns:repeat(2,1fr)"></div>
       <p class="hint">及格线统一 60%；优秀线按科目单独设（语文默认 80%，其余 85%）。只影响统计与颜色，不改已存数据。</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="sqlCard">
       <strong>建表 SQL</strong>
       <p class="hint">在 Supabase 的 SQL Editor 里整段执行一次即可。</p>
       <pre class="sql" id="sqlBox"></pre>
@@ -274,9 +300,17 @@ input[type=file]::file-selector-button{
       </div>
     </div>
 
-    <div class="card">
-      <strong>管理员账号</strong>
-      <p class="hint">在 Supabase 控制台 Authentication → Users → Add user，填邮箱和密码（勾选 Auto Confirm）。之后在「管理」页用这组账号密码登录。</p>
+    <div class="card" id="lookCard">
+      <strong>外观</strong>
+      <p class="hint">主色和壁纸只改这台设备上的样子，不影响别人。</p>
+      <div class="row" id="colorRow" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px">
+        <label class="btn ghost sm" style="cursor:pointer;display:inline-block">
+          上传壁纸
+          <input type="file" id="wallInp" accept="image/*" style="display:none">
+        </label>
+        <button class="btn ghost sm" id="btnClearWall">去掉壁纸</button>
+      </div>
     </div>
   </section>
 </main>
@@ -302,6 +336,8 @@ var LS_CFG = "cgs_cfg_v2";
 var LS_FULL = "cgs_full_v2";
 var SS_SESS = "cgs_sess_v2";
 var SS_CACHE = "cgs_cache_v2";
+var LS_THEME = "cgs_theme_v2";
+var LS_CLASS = "cgs_class_v2";
 
 var SQL_TEXT = [
 "create table if not exists public.exams (",
@@ -340,7 +376,10 @@ var SQL_TEXT = [
 "create policy subs_update on public.submissions",
 "  for update to authenticated using (true) with check (true);",
 "create policy subs_delete on public.submissions",
-"  for delete to authenticated using (true);"
+"  for delete to authenticated using (true);",
+"",
+"-- 分班字段（已建过就跳过）",
+"alter table public.submissions add column if not exists class text not null default '';"
 ].join("\n");
 
 /* ================== 状态 ================== */
@@ -350,7 +389,8 @@ var state = {
   good: JSON.parse(JSON.stringify(DEF_GOOD)),
   sess: null,
   exams: [],
-  subs: []
+  subs: [],
+  theme: { accent: "#4c9aff", wall: "" }
 };
 var cur = { exam: null, rankExam: null, trendPerson: null, trendSubject: "总分" };
 
@@ -481,8 +521,21 @@ async function doLogin(email, pass){
     token: res.access_token,
     refresh: res.refresh_token,
     exp: Date.now() + (res.expires_in || 3600) * 1000,
-    email: (res.user && res.user.email) || email
+    email: (res.user && res.user.email) || email,
+    uid: (res.user && res.user.id) || null,
+    role: null
   });
+}
+function role(){ return (state.sess && state.sess.role) || null; }
+function isOwner(){ return role() === "owner"; }
+function isAdmin(){ return role() === "owner" || role() === "admin"; }
+async function fetchMyRole(){
+  if (!loggedIn() || !state.sess.uid) return null;
+  var rows = await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(state.sess.uid) + "&select=role");
+  var r = (rows && rows[0] && rows[0].role) || null;
+  state.sess.role = r;
+  saveSess(state.sess);
+  return r;
 }
 function logout(){ saveSess(null); }
 
@@ -517,17 +570,17 @@ async function ensureExam(name){
   state.exams.push(name);
 }
 async function fetchSubs(){
-  var rows = await api("/rest/v1/submissions?select=id,created_at,updated_at,exam,name,scores&order=exam.asc,created_at.asc");
+  var rows = await api("/rest/v1/submissions?select=id,created_at,updated_at,exam,name,class,scores&order=exam.asc,created_at.asc");
   state.subs = rows || [];
   cacheSave();
   return state.subs;
 }
-async function insertSub(exam, name, scores){
+async function insertSub(exam, name, scores, cls){
   // 匿名角色只有 INSERT 权限，不能回读，所以用 return=minimal
   await api("/rest/v1/submissions", {
     method: "POST",
     headers: { "Prefer": "return=minimal" },
-    body: JSON.stringify([{ exam: exam, name: name, scores: scores }])
+    body: JSON.stringify([{ exam: exam, name: name, scores: scores, "class": cls || "" }])
   });
   return null;
 }
@@ -620,15 +673,16 @@ function namesInExams(){
 function refreshHeader(){
   var tag = $("linkTag");
   if (!cfgReady()){ tag.textContent = "未配置"; tag.className = "pill bad"; }
-  else if (loggedIn()){ tag.textContent = "已登录"; tag.className = "pill ok"; }
+  else if (loggedIn() && isAdmin()){ tag.textContent = isOwner() ? "主管理员" : "副管理员"; tag.className = "pill ok"; }
+  else if (loggedIn()){ tag.textContent = "无管理权限"; tag.className = "pill warn"; }
   else { tag.textContent = "已连接"; tag.className = "pill ok"; }
   var admins = document.querySelectorAll('#tabs button[data-admin="1"]');
   for (var i=0;i<admins.length;i++){
     var forceShow = admins[i].getAttribute("data-login") === "1";
-    admins[i].style.display = (loggedIn() || forceShow) ? "" : "none";
+    admins[i].style.display = (isAdmin() || forceShow) ? "" : "none";
   }
-  $("loginBox").style.display = loggedIn() ? "none" : "";
-  $("adminBody").style.display = loggedIn() ? "" : "none";
+  $("loginBox").style.display = (loggedIn() && isAdmin()) ? "none" : "";
+  $("adminBody").style.display = (loggedIn() && isAdmin()) ? "" : "none";
 }
 function switchTab(name){
   var btns = $("tabs").querySelectorAll("button");
@@ -646,7 +700,7 @@ function switchTab(name){
 $("tabs").onclick = function(e){
   var b = e.target.closest("button[data-tab]");
   if (!b) return;
-  if (b.getAttribute("data-admin") === "1" && !loggedIn()){ toast("先登录"); switchTab("admin"); return; }
+  if (b.getAttribute("data-admin") === "1" && !isAdmin()){ toast(loggedIn() ? "这个账号没有管理权限" : "先登录"); switchTab("admin"); return; }
   switchTab(b.getAttribute("data-tab"));
 };
 
@@ -695,6 +749,7 @@ $("btnSubmit").onclick = async function(){
   var exam = $("sExam").value;
   if (exam === "__new__") exam = $("sExamNew").value.trim();
   var name = $("sName").value.trim();
+  var cls = $("sClass").value.trim();
   if (!exam){ toast("考试名称没填"); return; }
   if (!name){ toast("姓名没填"); return; }
 
@@ -721,7 +776,8 @@ $("btnSubmit").onclick = async function(){
   btn.textContent = "提交中…";
   try{
     await ensureExam(exam);
-    await insertSub(exam, name, scores);
+    await insertSub(exam, name, scores, cls);
+    try{ localStorage.setItem(LS_CLASS, cls); }catch(e){}
     toast("已提交：" + name + " · " + exam);
     $("sName").value = "";
     for (var j=0;j<inputs.length;j++) inputs[j].value = "";
@@ -1008,6 +1064,12 @@ $("btnLogin").onclick = async function(){
   btn.disabled = true; btn.textContent = "登录中…";
   try{
     await doLogin(u, p);
+    var r = null;
+    try{ r = await fetchMyRole(); }catch(e){}
+    if (!r){
+      logout();
+      throw new Error("这个账号没有管理员权限。请让主管理员给你的邮箱开权限");
+    }
     $("lgPass").value = "";
     try{ await fetchExams(); }catch(e){}
     if (loggedIn()){
@@ -1020,7 +1082,7 @@ $("btnLogin").onclick = async function(){
     refreshHeader();
     renderAdmin();
     switchTab("admin");
-    toast(loggedIn() ? "登录成功" : "登录状态异常，请重试");
+    toast(isOwner() ? "登录成功（主管理员）" : "登录成功（副管理员）");
   }catch(e){
     toast("登录失败：" + e.message);
   }finally{
@@ -1041,6 +1103,7 @@ async function reloadAll(showToast){
   try{
     await fetchExams();
     if (loggedIn()){
+      try{ var r0 = await fetchMyRole(); if (!r0){ logout(); refreshHeader(); toast("管理权限已被取消"); } }catch(e){}
       await fetchSubs();
       if (!state.subs.length){
         // 刚登录时偶发空结果，稍等再取一次
@@ -1134,9 +1197,10 @@ function renderAdmin(){
       row.style.padding = "8px 0";
       row.style.borderTop = "1px dashed rgba(255,255,255,.08)";
 
-      var who = el("div", "who", esc(s.name));
+      var who = el("div", "who");
       who.style.flex = "1";
-      who.style.minWidth = "80px";
+      who.style.minWidth = "90px";
+      who.innerHTML = esc(s.name) + " " + (s["class"] ? '<span class="pill">' + esc(s["class"]) + "</span>" : '<span class="pill">未分班</span>');
       row.appendChild(who);
 
       var t = totalOf(s);
@@ -1152,6 +1216,19 @@ function renderAdmin(){
         renderAdmin();
       };
       row.appendChild(bDetail);
+
+      var bCls = el("button", "btn ghost sm", "班级");
+      bCls.onclick = async function(){
+        var v = prompt("把「" + s.name + "」的班级改成：", s["class"] || "");
+        if (v == null) return;
+        try{
+          await patchSub(s.id, { "class": v.trim(), updated_at: new Date().toISOString() });
+          await fetchSubs();
+          renderAdmin();
+          toast("班级已改为 " + (v.trim() || "（空）"));
+        }catch(e){ toast("改班级失败：" + e.message); }
+      };
+      row.appendChild(bCls);
 
       var bEdit = el("button", "btn ghost sm", "修正");
       bEdit.onclick = function(){ openEditor(s); };
@@ -1203,6 +1280,7 @@ function renderAdmin(){
   });
 
   $("adCount").textContent = "全部考试（" + list.length + " 场 · " + totalPeople + " 条）";
+  renderAdmins();
 }
 
 function openEditor(sub){
@@ -1216,6 +1294,14 @@ function openEditor(sub){
   nameInp.value = sub.name;
   nmWrap.appendChild(nameInp);
   top.appendChild(nmWrap);
+
+  var clsWrap = el("div", "scell");
+  clsWrap.appendChild(el("label", null, "班级"));
+  var clsInp = el("input");
+  clsInp.type = "text";
+  clsInp.value = sub["class"] || "";
+  clsWrap.appendChild(clsInp);
+  top.appendChild(clsWrap);
   row.appendChild(top);
   var grid = el("div", "sgrid");
   var inputs = {};
@@ -1250,7 +1336,7 @@ function openEditor(sub){
     }
     bSave.disabled = true;
     try{
-      await patchSub(sub.id, { name: newName, scores: scores, updated_at: new Date().toISOString() });
+      await patchSub(sub.id, { name: newName, scores: scores, "class": clsInp.value.trim(), updated_at: new Date().toISOString() });
       await fetchSubs();
       renderAdmin();
       toast(newName !== sub.name ? "已保存（姓名改为 " + newName + "）" : "已保存");
@@ -1265,6 +1351,64 @@ function openEditor(sub){
   list.innerHTML = "";
   list.appendChild(row);
 }
+
+/* ---------- 管理员分级 ---------- */
+async function renderAdmins(){
+  var box = $("adminUsers");
+  if (!box) return;
+  $("myRoleTag").textContent = isOwner() ? "你：主管理员" : "你：副管理员";
+  $("addDeputyBox").style.display = isOwner() ? "" : "none";
+  box.innerHTML = '<div class="small muted">读取中…</div>';
+  var rows = [];
+  try{
+    rows = (await api("/rest/v1/admins?select=user_id,email,role&order=created_at.asc")) || [];
+  }catch(e){
+    box.innerHTML = '<div class="small muted">读取失败：' + esc(e.message) + "</div>";
+    return;
+  }
+  box.innerHTML = "";
+  if (!rows.length) box.innerHTML = '<div class="emptytip">没有管理员</div>';
+  rows.forEach(function(a){
+    var row = el("div", "subrow");
+    var who = el("div", "who", esc(a.email));
+    row.appendChild(who);
+    row.appendChild(el("span", "pill" + (a.role === "owner" ? " ok" : ""), a.role === "owner" ? "主管理员" : "副管理员"));
+    if (isOwner() && a.role !== "owner"){
+      var b = el("button", "btn danger sm", "移除");
+      b.onclick = async function(){
+        if (!confirm("取消「" + a.email + "」的管理员权限？他之后只能提交，不能看和管理成绩。")) return;
+        try{
+          await api("/rest/v1/admins?user_id=eq." + encodeURIComponent(a.user_id), { method: "DELETE" });
+          toast("已移除该管理员");
+          renderAdmins();
+        }catch(e){ toast("移除失败：" + e.message); }
+      };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  });
+}
+$("btnAddDeputy").onclick = async function(){
+  var em = $("dEmail").value.trim(), pw = $("dPass").value;
+  if (!em || !pw){ toast("邮箱和密码都要填"); return; }
+  if (pw.length < 6){ toast("密码至少 6 位"); return; }
+  var btn = this;
+  btn.disabled = true; btn.textContent = "创建中…";
+  try{
+    var res = await api("/rest/v1/rpc/create_deputy", {
+      method: "POST",
+      body: JSON.stringify({ p_email: em, p_password: pw })
+    });
+    if (res && res.ok){
+      toast("已添加副管理员 " + em);
+      $("dEmail").value = ""; $("dPass").value = "";
+      renderAdmins();
+    } else {
+      toast((res && res.msg) || "添加失败");
+    }
+  }catch(e){ toast("添加失败：" + e.message); }
+  btn.disabled = false; btn.textContent = "添加副管理员";
+};
 
 /* 批量录入 */
 function parseTable(text){
@@ -1300,11 +1444,12 @@ $("btnBulk").onclick = async function(){
   var rows = parseTable($("bulkBox").value);
   if (rows.length < 2){ toast("至少要表头 + 一行数据"); return; }
   var head = rows[0];
-  var colMap = {}, nameCol = -1;
+  var colMap = {}, nameCol = -1, clsCol = -1;
   head.forEach(function(h, i){
     var k = String(h).replace(/\s|（.*?）|\(.*?\)/g, "");
     if (ALIAS[k]) colMap[i] = ALIAS[k];
     if (k === "姓名" || k === "名字") nameCol = i;
+    if (k === "班级" || k === "班") clsCol = i;
   });
   if (nameCol < 0){ toast("表头里要有「姓名」列"); return; }
   if (!Object.keys(colMap).length){ toast("表头里没认出科目"); return; }
@@ -1321,7 +1466,8 @@ $("btnBulk").onclick = async function(){
       if (v != null && v <= state.full[colMap[ci]]) scores[colMap[ci]] = v;
     });
     if (!Object.keys(scores).length){ fail++; continue; }
-    try{ await insertSub(exam, name, scores); ok++; }
+    var cls = clsCol >= 0 ? String(rows[r][clsCol] || "").trim() : "";
+    try{ await insertSub(exam, name, scores, cls); ok++; }
     catch(e){ fail++; }
   }
   btn.disabled = false; btn.textContent = "导入到当前考试";
@@ -1406,7 +1552,73 @@ function renderSettings(){
     d.appendChild(ginp);
     g.appendChild(d);
   });
+
+  // 谁能看到哪一块
+  $("connCard").style.display = isOwner() ? "" : "none";
+  $("shareCard").style.display = isOwner() ? "" : "none";
+  $("sqlCard").style.display = isOwner() ? "" : "none";
+  $("fullCard").style.display = isAdmin() ? "" : "none";
+  $("lookCard").style.display = "";
+
+  var cl = $("colorRow");
+  cl.innerHTML = "";
+  COLORS.forEach(function(c){
+    var o = el("div", "swatch" + (state.theme.accent === c[0] ? " on" : ""));
+    o.style.background = c[0];
+    o.title = c[1];
+    o.onclick = function(){
+      state.theme.accent = c[0];
+      saveTheme();
+      renderSettings();
+      toast("主色改成" + c[1]);
+    };
+    cl.appendChild(o);
+  });
 }
+
+/* ---------- 外观 ---------- */
+var COLORS = [["#4c9aff","蓝"],["#3fb950","绿"],["#d29922","金"],["#f85149","红"],["#a371f7","紫"],["#39c5cf","青"],["#8b949e","灰"]];
+function loadTheme(){
+  try{
+    var raw = localStorage.getItem(LS_THEME);
+    if (raw){
+      var o = JSON.parse(raw);
+      if (o && o.accent) state.theme.accent = o.accent;
+      if (o && o.wall) state.theme.wall = o.wall;
+    }
+  }catch(e){}
+  applyTheme();
+}
+function applyTheme(){
+  document.documentElement.style.setProperty("--accent", state.theme.accent);
+  var w = $("wall");
+  if (state.theme.wall){
+    w.style.backgroundImage = "url(" + state.theme.wall + ")";
+  } else {
+    w.style.backgroundImage = "none";
+  }
+}
+function saveTheme(){
+  try{ localStorage.setItem(LS_THEME, JSON.stringify(state.theme)); }catch(e){}
+  applyTheme();
+}
+$("wallInp").onchange = function(){
+  var f = this.files && this.files[0];
+  if (!f) return;
+  var fr = new FileReader();
+  fr.onload = function(){
+    state.theme.wall = String(fr.result || "");
+    saveTheme();
+    toast("壁纸已设置");
+  };
+  fr.readAsDataURL(f);
+  this.value = "";
+};
+$("btnClearWall").onclick = function(){
+  state.theme.wall = "";
+  saveTheme();
+  toast("壁纸已去掉");
+};
 function buildSubmitGridReset(){
   $("sGrid").innerHTML = "";
   buildSubmitGrid();
@@ -1470,11 +1682,13 @@ $("btnCopySql").onclick = function(){
 /* ================== 启动 ================== */
 loadCfg();
 loadSess();
+loadTheme();
 cacheLoad();
 var fromUrl = readCfgFromUrl();
 if (fromUrl) saveCfg();
 buildSubmitGrid();
 renderSubmitExamSelect();
+try{ var lastCls = localStorage.getItem(LS_CLASS); if (lastCls) $("sClass").value = lastCls; }catch(e){}
 renderSettings();
 refreshHeader();
 
