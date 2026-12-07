@@ -132,7 +132,7 @@ input[type=file]::file-selector-button{
   </div>
   <nav class="tabs" id="tabs">
     <button data-tab="submit" class="on">提交</button>
-    <button data-tab="rank" data-admin="1">排名</button>
+    <button data-tab="rank">排名</button>
     <button data-tab="trend" data-admin="1">趋势</button>
     <button data-tab="admin" data-admin="1" data-login="1">管理</button>
     <button data-tab="settings">设置</button>
@@ -815,7 +815,6 @@ function fillSelect(sel, items, selected){
 }
 
 function renderRank(){
-  if (!loggedIn()) return;
   var list = examsOfSubs();
   var pick = fillSelect($("rankExam"), list, cur.rankExam || cur.exam || list[0]);
   cur.rankExam = pick;
@@ -868,7 +867,8 @@ function renderRank(){
     tdN.style.cursor = "pointer";
     tdN.onclick = function(){
       cur.trendPerson = r.name;
-      switchTab("trend");
+      if (isAdmin()) switchTab("trend");
+      else toast("看趋势要先登录管理员");
     };
     tr.appendChild(tdN);
     tr.appendChild(el("td", "total", fmt(r.total)));
@@ -1104,12 +1104,12 @@ async function reloadAll(showToast){
     await fetchExams();
     if (loggedIn()){
       try{ var r0 = await fetchMyRole(); if (!r0){ logout(); refreshHeader(); toast("管理权限已被取消"); } }catch(e){}
-      await fetchSubs();
-      if (!state.subs.length){
-        // 刚登录时偶发空结果，稍等再取一次
-        await new Promise(function(r){ setTimeout(r, 700); });
-        try{ await fetchSubs(); }catch(e){}
-      }
+    }
+    try{ await fetchSubs(); }catch(e){}
+    if (!state.subs.length){
+      // 刚登录时偶发空结果，稍等再取一次
+      await new Promise(function(r){ setTimeout(r, 700); });
+      try{ await fetchSubs(); }catch(e){}
     }
     refreshHeader();
     if ($("pane-admin").className.indexOf("on") >= 0) renderAdmin();
