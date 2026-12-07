@@ -264,7 +264,7 @@ input[type=file]::file-selector-button{
     <div class="card" id="loginBox">
       <strong>管理登录</strong>
       <div class="row" style="margin-top:10px">
-        <input type="email" id="lgUser" placeholder="管理员账号" style="flex:1" autocomplete="username">
+        <input type="text" id="lgUser" placeholder="管理员账号（邮箱，或班级+姓名）" style="flex:1" autocomplete="username">
       </div>
       <div class="row">
         <input type="password" id="lgPass" placeholder="密码" style="flex:1" autocomplete="current-password">
@@ -304,19 +304,33 @@ input[type=file]::file-selector-button{
         </div>
         <div id="adminUsers" style="margin-top:8px"></div>
         <div id="addDeputyBox" style="display:none;margin-top:10px">
-          <p class="hint" style="margin-top:0">给同学开一个副管理员：填邮箱和初始密码即可，他会立刻拥有管理权限（改分、改班级、删记录），但不能增删管理员。</p>
+          <p class="hint" style="margin-top:0">从提交名单里挑一个人，点一下就能设成副管理员：系统自动给他开账号（账号就是「班级+姓名」，如 715张三），密码可以自己填。</p>
           <div class="row" style="margin-top:8px">
-            <input type="email" id="dEmail" placeholder="副管理员邮箱" style="flex:1">
+            <select id="depPick" style="flex:1"><option value="">读取名单中…</option></select>
+            <button class="btn ghost sm" id="btnDepReload">刷新</button>
           </div>
           <div class="row">
-            <input type="text" id="dClass" placeholder="他负责的班级，如 715" style="flex:1">
-          </div>
-          <div class="row">
-            <input type="password" id="dPass" placeholder="初始密码（至少 6 位）" style="flex:1">
+            <input type="text" id="depPass" placeholder="初始密码（留空自动生成）" style="flex:1">
           </div>
           <div class="row" style="margin-top:8px">
-            <button class="btn sm" id="btnAddDeputy">添加副管理员</button>
+            <button class="btn sm" id="btnDepPick">设为副管理员</button>
           </div>
+          <div id="depResult" class="small" style="margin-top:8px"></div>
+          <details style="margin-top:10px">
+            <summary class="small muted">手动：自己指定账号（邮箱）</summary>
+            <div class="row" style="margin-top:8px">
+              <input type="email" id="dEmail" placeholder="账号邮箱" style="flex:1">
+            </div>
+            <div class="row">
+              <input type="text" id="dClass" placeholder="他负责的班级，如 715" style="flex:1">
+            </div>
+            <div class="row">
+              <input type="password" id="dPass" placeholder="初始密码（至少 6 位）" style="flex:1">
+            </div>
+            <div class="row" style="margin-top:8px">
+              <button class="btn sm" id="btnAddDeputy">添加副管理员</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -1607,6 +1621,14 @@ $("btnLogin").onclick = async function(){
   if (!cfgReady()){ toast("先到设置页填数据库地址"); switchTab("settings"); return; }
   var u = clean($("lgUser").value, 60).replace(/ /g, ""), p = $("lgPass").value;
   if (!u || !p){ toast("账号密码都要填"); return; }
+  if (u.indexOf("@") < 0){
+    var mail = null;
+    try{
+      mail = await api("/rest/v1/rpc/resolve_login", { method: "POST", body: JSON.stringify({ p_code: u }) });
+    }catch(e){}
+    if (!mail){ toast("没有这个账号：" + u); return; }
+    u = mail;
+  }
   var btn = this;
   btn.disabled = true; btn.textContent = "登录中…";
   try{
@@ -1963,10 +1985,16 @@ async function renderAdmins(){
   }
   box.innerHTML = "";
   if (!rows.length) box.innerHTML = '<div class="emptytip">没有管理员</div>';
+  state.adminRows = rows;
   rows.forEach(function(a){
     var row = el("div", "subrow");
     row.style.flexWrap = "wrap";
-    var who = el("div", "who", esc(a.email));
+    var who = el("div", "who", (a.role === "owner" ? esc(a.email) : esc(a.name || a.login_code || a.email)));
+    if (a.role !== "owner" && a.login_code){
+      var code = el("div", "small muted", "登录账号：" + esc(a.login_code));
+      code.style.width = "100%";
+      row.appendChild(code);
+    }
     row.appendChild(who);
     row.appendChild(el("span", "pill" + (a.role === "owner" ? " ok" : ""), a.role === "owner" ? "主管理员" : "副管理员"));
     if (a.role !== "owner") row.appendChild(el("span", "pill", esc(a["class"] || "未设班级")));
@@ -1990,7 +2018,77 @@ async function renderAdmins(){
     }
     box.appendChild(row);
   });
+  refreshDepPick();
 }
+/* ---------- 选人设副管理员 ---------- */
+function refreshDepPick(){
+  var sel = $("depPick");
+  if (!sel) return;
+  var seen = {}, opts = [];
+  (state.subs || []).forEach(function(r){
+    var n = clean(r.name, 20), c = clean(r["class"] || "", 20);
+    if (!n) return;
+    var k = c + "|" + n;
+    if (seen[k]) return; seen[k] = 1;
+    opts.push({ c: c, n: n, k: k });
+  });
+  opts.sort(function(a,b){ return (a.c+a.n).localeCompare(b.c+b.n, "zh"); });
+  var already = {};
+  (state.adminRows || []).forEach(function(a){ if (a.role !== "owner") already[(a["class"]||"") + "|" + (a.name||"")] = 1; });
+  if (!opts.length){ sel.innerHTML = '<option value="">还没有人提交过成绩</option>'; return; }
+  var groups = {}, order = [];
+  opts.forEach(function(o){
+    var g = o.c || "未分班";
+    if (!groups[g]){ groups[g] = []; order.push(g); }
+    groups[g].push(o);
+  });
+  sel.innerHTML = "";
+  order.forEach(function(g){
+    var og = el("optgroup"); og.label = "班级 " + g;
+    groups[g].forEach(function(o){
+      var op = el("option");
+      op.value = o.k;
+      op.textContent = o.n + (already[o.k] ? "（已是管理员）" : "");
+      if (already[o.k]) op.disabled = true;
+      og.appendChild(op);
+    });
+    sel.appendChild(og);
+  });
+}
+$("btnDepReload").onclick = async function(){
+  try{ await fetchSubs(); }catch(e){}
+  refreshDepPick();
+  toast("名单已刷新");
+};
+$("btnDepPick").onclick = async function(){
+  var v = $("depPick").value;
+  if (!v){ toast("先选一个人"); return; }
+  var parts = v.split("|"), dc = parts[0] || "", nm = parts[1] || "";
+  if (!nm){ toast("先选一个人"); return; }
+  var pw = $("depPass").value.trim();
+  if (pw && pw.length < 6){ toast("密码至少 6 位"); return; }
+  if (!pw) pw = "bj" + Math.random().toString(36).slice(2, 8);
+  var em = "u" + Math.random().toString(36).slice(2, 10) + "@class.local";
+  var btn = this;
+  btn.disabled = true; btn.textContent = "创建中…";
+  var out = $("depResult");
+  try{
+    var res = await api("/rest/v1/rpc/create_deputy", {
+      method: "POST",
+      body: JSON.stringify({ p_email: em, p_password: pw, p_class: dc, p_name: nm })
+    });
+    if (res && res.ok){
+      out.innerHTML = "已设好：<strong>" + esc(nm) + "</strong>（" + esc(dc || "未分班") + "）<br>登录账号：<strong>" + esc(res.login || (dc + nm)) + "</strong><br>密码：<strong>" + esc(pw) + "</strong><br><span class='muted'>把这两项告诉他，他就能登录管理了。</span>";
+      $("depPass").value = "";
+      await renderAdmins();
+      refreshDepPick();
+    } else {
+      toast((res && res.msg) || "添加失败");
+    }
+  }catch(e){ toast("添加失败：" + e.message); }
+  btn.disabled = false; btn.textContent = "设为副管理员";
+};
+
 $("btnAddDeputy").onclick = async function(){
   var em = clean($("dEmail").value, 60).replace(/ /g, ""), pw = $("dPass").value, dc = clean($("dClass").value, 20);
   if (!em || !pw){ toast("邮箱和密码都要填"); return; }
@@ -2005,6 +2103,7 @@ $("btnAddDeputy").onclick = async function(){
     });
     if (res && res.ok){
       toast("已添加副管理员 " + em + "（管 " + dc + "）");
+      refreshDepPick();
       $("dEmail").value = ""; $("dPass").value = ""; $("dClass").value = "";
       renderAdmins();
     } else {
