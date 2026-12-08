@@ -337,10 +337,13 @@ input[type=file]::file-selector-button{
         <div class="row" id="exNumRow" style="display:none">
           <input type="number" id="exFrom" value="1" min="1" max="99" style="flex:1" title="从第几次开始编号">
         </div>
+        <div class="row between" style="margin-top:10px"><strong class="small">考哪些科目</strong></div>
+        <div class="row" id="exSubs" style="flex-wrap:wrap;gap:6px"></div>
         <div class="row" style="margin-top:8px">
           <button class="btn sm" id="btnMakeExam">生成</button>
+          <button class="btn ghost sm" id="btnSaveExamSubs">保存科目到选中的考试</button>
         </div>
-        <div class="row"><span class="small muted" id="exTip">周期考试会按日期自动编号命名，比如「数学周周清 第1周」「第2周」。</span></div>
+        <div class="row"><span class="small muted" id="exTip">周期考试会按日期自动编号命名，比如「数学周周清 第1周」「第2周」；只勾数学，就只填数学。</span></div>
       </div>
 
       <div class="card" id="adminsCard">
@@ -477,9 +480,10 @@ input[type=file]::file-selector-button{
 
 /* ================== 常量 ================== */
 var SUBJ = ["语文","数学","英语","道德与法治","历史","地理","生物"];
-var SHORT = {"语文":"语","数学":"数","英语":"英","道德与法治":"道法","历史":"史","地理":"地","生物":"生"};
-var DEF_FULL = {"语文":120,"数学":120,"英语":120,"道德与法治":100,"历史":100,"地理":100,"生物":100};
-var DEF_GOOD = {"语文":80,"数学":85,"英语":85,"道德与法治":85,"历史":85,"地理":85,"生物":85};
+var SUBJ_ALL = SUBJ.concat(["体育"]);
+var SHORT = {"语文":"语","数学":"数","英语":"英","道德与法治":"道法","历史":"史","地理":"地","生物":"生","体育":"体"};
+var DEF_FULL = {"语文":120,"数学":120,"英语":120,"道德与法治":100,"历史":100,"地理":100,"生物":100,"体育":100};
+var DEF_GOOD = {"语文":80,"数学":85,"英语":85,"道德与法治":85,"历史":85,"地理":85,"生物":85,"体育":85};
 var LS_GOOD = "cgs_good_v2";
 
 /* 也可以直接把地址和 key 写在这里，省得每台设备都填一遍 */
@@ -784,9 +788,17 @@ function cacheLoad(){
 }
 
 async function fetchExams(){
-  var rows = await api("/rest/v1/exams?select=name,created_at&order=created_at.asc");
+  var rows = await api("/rest/v1/exams?select=name,created_at,subs&order=created_at.asc");
   state.exams = (rows || []).map(function(r){ return r.name; });
+  state.examMeta = {};
+  (rows || []).forEach(function(r){ state.examMeta[r.name] = { subs: Array.isArray(r.subs) ? r.subs : null }; });
   return state.exams;
+}
+/* 这场考试要考哪些科目；老数据没有记录就是 7 科 */
+function examSubs(name){
+  var m = state.examMeta && state.examMeta[name];
+  if (m && Array.isArray(m.subs) && m.subs.length) return m.subs.slice();
+  return SUBJ.slice();
 }
 async function ensureExam(name){
   if (state.exams.indexOf(name) >= 0) return;
@@ -862,9 +874,10 @@ function scoreOf(sub, subj){
   var v = sub.scores && sub.scores[subj];
   return (typeof v === "number") ? v : null;
 }
-function totalOf(sub){
+function totalOf(sub, subs){
   var t = 0, has = false, missing = 0;
-  SUBJ.forEach(function(s){
+  var list = (subs && subs.length) ? subs : SUBJ;
+  list.forEach(function(s){
     var v = scoreOf(sub, s);
     if (v == null) missing++;
     else { t += v; has = true; }
@@ -883,8 +896,9 @@ function dedupe(subs){
   return order.map(function(k){ return map[k].sub; });
 }
 function ranked(exam, cls){
+  var subs = examSubs(exam);
   var rows = dedupe(subsOfExam(exam, cls)).map(function(s){
-    var t = totalOf(s);
+    var t = totalOf(s, subs);
     return { sub: s, name: s.name, total: t.total, missing: t.missing };
   }).filter(function(r){ return r.total != null; });
   rows.sort(function(a,b){ return b.total - a.total; });
@@ -1071,20 +1085,31 @@ function renderSubmitExamSelect(){
     sel.appendChild(oe);
   }
   syncNewExamInput();
+  var v0 = sel.value;
+  buildSubmitGrid(v0 && v0 !== "__new__" ? examSubs(v0) : SUBJ);
 }
 function syncNewExamInput(){
   var isNew = $("sExam").value === "__new__";
   $("sExamNew").style.display = isNew ? "" : "none";
   $("sExamNew").placeholder = "新考试名称，例如 第三次月考";
 }
-$("sExam").onchange = syncNewExamInput;
+$("sExam").onchange = function(){
+  syncNewExamInput();
+  var v = this.value;
+  if (v && v !== "__new__") buildSubmitGrid(examSubs(v));
+  else buildSubmitGrid(SUBJ);
+};
 
-function buildSubmitGrid(){
+function buildSubmitGrid(subs){
   var g = $("sGrid");
-  if (g.childElementCount) return;
-  SUBJ.forEach(function(s){
+  if (!g) return;
+  var list = (subs && subs.length) ? subs : SUBJ;
+  if (g.getAttribute("data-subs") === list.join(",")) return;
+  g.setAttribute("data-subs", list.join(","));
+  g.innerHTML = "";
+  list.forEach(function(s){
     var cell = el("div", "scell");
-    cell.appendChild(el("label", null, esc(SHORT[s]) + " " + state.full[s]));
+    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + (state.full[s] || 100)));
     var inp = el("input");
     inp.type = "number";
     inp.inputMode = "decimal";
@@ -1124,7 +1149,8 @@ $("btnSubmit").onclick = async function(){
     inputs[i].className = "";
     scores[s] = v;
   }
-  if (empty === SUBJ.length){ toast("一科都没填"); return; }
+  var need = $("sGrid").querySelectorAll("input[data-subj]").length;
+  if (need && empty === need){ toast("一科都没填"); return; }
 
   var btn = this;
   btn.disabled = true;
@@ -1190,7 +1216,8 @@ function renderRank(){
     box.innerHTML = '<tr><td><div class="emptytip">' + (vc ? esc(vc) : "全部班级") + ' 这场考试还没有成绩</div></td></tr>';
     return;
   }
-  var totalFull = SUBJ.reduce(function(a,s){ return a + state.full[s]; }, 0);
+  var S = examSubs(pick);
+  var totalFull = S.reduce(function(a,s){ return a + (state.full[s] || 100); }, 0);
   var sum = 0, best = -1, worst = 1e9, bn = "", wn = "";
   rows.forEach(function(r){
     sum += r.total;
@@ -1206,7 +1233,7 @@ function renderRank(){
   trh.appendChild(el("th", "idx", "名次"));
   trh.appendChild(el("th", "name", "姓名"));
   trh.appendChild(el("th", null, "总分"));
-  SUBJ.forEach(function(s){ trh.appendChild(el("th", null, SHORT[s])); });
+  S.forEach(function(s){ trh.appendChild(el("th", null, SHORT[s] || s)); });
   thead.appendChild(trh); box.appendChild(thead);
 
   var tb = el("tbody");
@@ -1229,7 +1256,7 @@ function renderRank(){
     };
     tr.appendChild(tdN);
     tr.appendChild(el("td", "total", fmt(r.total)));
-    SUBJ.forEach(function(s){
+    S.forEach(function(s){
       var v = scoreOf(r.sub, s);
       var td = el("td");
       if (v == null) td.innerHTML = '<span class="muted">—</span>';
@@ -1249,7 +1276,7 @@ function renderRank(){
   ["科目","平均","最高","最低","及格率","优秀率"].forEach(function(x){ hr.appendChild(el("th", null, x)); });
   th2.appendChild(hr); t2.appendChild(th2);
   var tb2 = el("tbody");
-  SUBJ.forEach(function(s){
+  S.forEach(function(s){
     var st = subjStat(pick, s, vc);
     var tr = el("tr");
     tr.appendChild(el("td", "name", esc(s)));
@@ -1366,7 +1393,9 @@ function renderTrend(){
 
   var sSel = $("trendSubject");
   sSel.innerHTML = "";
-  ["总分"].concat(SUBJ).forEach(function(s){
+  var subjList = ["总分"];
+  SUBJ_ALL.forEach(function(s){ if (subjList.indexOf(s) < 0) subjList.push(s); });
+  subjList.forEach(function(s){
     var o = el("option", null, esc(s));
     o.value = s;
     if (s === cur.trendSubject) o.selected = true;
@@ -1388,8 +1417,9 @@ function renderTrend(){
     var sub = null, list = dedupe(subsOfExam(ex, ec));
     for (var i=0;i<list.length;i++) if (list[i].name === cur.trendPerson){ sub = list[i]; break; }
     if (cur.trendSubject === "总分"){
-      mine.push(sub ? totalOf(sub).total : null);
-      var ts = list.map(totalOf).map(function(x){ return x.total; }).filter(function(v){ return v != null; });
+      mine.push(sub ? totalOf(sub, examSubs(ex)).total : null);
+      var es = examSubs(ex);
+      var ts = list.map(function(x){ return totalOf(x, es).total; }).filter(function(v){ return v != null; });
       cls.push(ts.length ? ts.reduce(function(a,b){ return a+b; },0)/ts.length : null);
     } else {
       mine.push(sub ? scoreOf(sub, cur.trendSubject) : null);
@@ -1784,6 +1814,7 @@ function renderAdmin(){
   var list = examsOfSubs();
   var pick = fillSelect($("adExam"), list, cur.exam || list[0]);
   cur.exam = pick;
+  renderExSubs(examSubs(pick));
   var box = $("adList");
   box.innerHTML = "";
   if (!list.length){
@@ -1920,7 +1951,7 @@ function renderAdmin(){
         det.style.gridTemplateColumns = "repeat(2, 1fr)";
         det.style.gap = "6px";
         det.style.padding = "8px 0 10px";
-        SUBJ.forEach(function(sub){
+        examSubs(exam).forEach(function(sub){
           var v = scoreOf(s, sub);
           var cell = el("div", "small");
           cell.style.background = "rgba(255,255,255,.04)";
@@ -1972,9 +2003,9 @@ function openEditor(sub){
   row.appendChild(top);
   var grid = el("div", "sgrid");
   var inputs = {};
-  SUBJ.forEach(function(s){
+  examSubs(exam).forEach(function(s){
     var cell = el("div", "scell");
-    cell.appendChild(el("label", null, esc(SHORT[s]) + " " + state.full[s]));
+    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + (state.full[s] || 100)));
     var inp = el("input");
     inp.type = "number";
     inp.inputMode = "decimal";
@@ -2233,7 +2264,7 @@ function parseTable(text){
 var ALIAS = {
   "语文":"语文","数学":"数学","英语":"英语",
   "道德与法治":"道德与法治","道法":"道德与法治","政治":"道德与法治","道德":"道德与法治",
-  "历史":"历史","地理":"地理","生物":"生物"
+  "历史":"历史","地理":"地理","生物":"生物","体育":"体育"
 };
 $("btnBulk").onclick = async function(){
   var exam = cur.exam;
@@ -2417,8 +2448,8 @@ $("btnClearWall").onclick = function(){
   toast("壁纸已去掉");
 };
 function buildSubmitGridReset(){
-  $("sGrid").innerHTML = "";
-  buildSubmitGrid();
+  var v = $("sExam").value;
+  buildSubmitGrid(v && v !== "__new__" ? examSubs(v) : SUBJ);
 }
 function shareUrl(){
   var base = location.origin + location.pathname;
@@ -2555,10 +2586,55 @@ function isoDay(d){
   var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return t.toISOString().slice(0, 10);
 }
+function renderExSubs(checked){
+  var box = $("exSubs");
+  if (!box) return;
+  box.innerHTML = "";
+  var list = checked || SUBJ;
+  SUBJ_ALL.forEach(function(s){
+    var on = list.indexOf(s) >= 0;
+    var lab = el("label", "pill");
+    lab.style.cursor = "pointer";
+    lab.style.userSelect = "none";
+    var cb = el("input");
+    cb.type = "checkbox"; cb.value = s; cb.checked = on;
+    cb.style.marginRight = "4px";
+    lab.appendChild(cb);
+    lab.appendChild(document.createTextNode(s));
+    if (on) lab.className = "pill ok";
+    cb.onchange = function(){ lab.className = "pill" + (cb.checked ? " ok" : ""); };
+    box.appendChild(lab);
+  });
+}
+function pickedSubs(){
+  var out = [];
+  $("exSubs").querySelectorAll("input[type=checkbox]").forEach(function(c){
+    if (c.checked) out.push(c.value);
+  });
+  return out;
+}
 $("exCycle").onchange = function(){
   var v = this.value;
   $("exRangeRow").style.display = v === "0" ? "none" : "";
   $("exNumRow").style.display = v === "0" ? "none" : "";
+};
+$("btnSaveExamSubs").onclick = async function(){
+  if (!isAdmin()){ toast("只有管理员能改"); return; }
+  if (!cur.exam){ toast("先在管理页选一场考试"); return; }
+  var chosen = pickedSubs();
+  if (!chosen.length){ toast("至少勾一个科目"); return; }
+  try{
+    await api("/rest/v1/exams?name=eq." + encodeURIComponent(cur.exam), {
+      method: "PATCH",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify({ subs: chosen })
+    });
+    var m = state.examMeta[cur.exam] = state.examMeta[cur.exam] || {};
+    m.subs = chosen;
+    await fetchExams();
+    renderAdmin(); renderSubmitExamSelect(); renderRank();
+    toast("「" + cur.exam + "」现在只考：" + chosen.join("、"));
+  }catch(e){ toast("保存失败：" + e.message); }
 };
 $("btnMakeExam").onclick = async function(){
   if (!isAdmin()){ toast("只有管理员能新建考试"); return; }
@@ -2566,6 +2642,8 @@ $("btnMakeExam").onclick = async function(){
   if (!nm){ toast("考试名称要填"); return; }
   var cyc = parseInt($("exCycle").value, 10) || 0;
   var btn = this;
+  var chosen = pickedSubs();
+  if (!chosen.length){ toast("至少勾一个科目"); return; }
   var rows = [];
   if (cyc === 0){
     rows.push({ name: nm, day: null });
@@ -2594,7 +2672,7 @@ $("btnMakeExam").onclick = async function(){
         await api("/rest/v1/exams", {
           method: "POST",
           headers: { "Prefer": "resolution=ignore-duplicates,return=minimal" },
-          body: JSON.stringify([{ name: rows[i].name, day: rows[i].day }])
+          body: JSON.stringify([{ name: rows[i].name, day: rows[i].day, subs: chosen }])
         });
       }catch(e){
         // 已存在就跳过，其他错误往上抛
@@ -2624,6 +2702,7 @@ try{
   state.myClass = localStorage.getItem(LS_GATE) || "";
   state.myName = localStorage.getItem(LS_NAME) || "";
 }catch(e){}
+renderExSubs();
 buildSubmitGrid();
 renderSubmitExamSelect();
 syncClassTag();
