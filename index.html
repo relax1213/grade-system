@@ -171,6 +171,7 @@ input[type=file]::file-selector-button{
     <button data-tab="submit" class="on">提交</button>
     <button data-tab="rank">排名</button>
     <button data-tab="board">不会</button>
+    <button data-tab="fb">反馈</button>
     <button data-tab="trend" data-admin="1">趋势</button>
     <button data-tab="admin" data-admin="1" data-login="1">管理</button>
     <button data-tab="settings">设置</button>
@@ -259,6 +260,25 @@ input[type=file]::file-selector-button{
     </div>
   </section>
 
+  <!-- ===== 反馈 ===== -->
+  <section class="pane" id="pane-fb">
+    <div class="card">
+      <div class="row between"><strong>给管理员提意见</strong><span class="small muted" id="fbWho"></span></div>
+      <p class="hint">系统不好用、想加功能、哪场考试录错了，都可以在这里说，管理员能看到。</p>
+      <div class="row" style="margin-top:8px">
+        <textarea id="fbText" rows="3" maxlength="1000" placeholder="写点想说的（1000 字以内）"></textarea>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="small muted" id="fbTip">匿名发送（建议先填班级姓名）</span>
+        <button class="btn sm" id="btnFbSend" style="margin-left:auto">发送</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row between"><strong>大家的反馈</strong><button class="btn ghost sm" id="btnFbRefresh">刷新</button></div>
+      <div id="fbList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
   <!-- ===== 管理 ===== -->
   <section class="pane" id="pane-admin">
     <div class="card" id="loginBox">
@@ -295,6 +315,32 @@ input[type=file]::file-selector-button{
       <div class="card">
         <div class="row between"><strong id="adCount">提交记录</strong><span class="small muted">改完点保存</span></div>
         <div id="adList" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card" id="examCard">
+        <strong>新建考试</strong>
+        <p class="hint">只有管理员能新建考试。成员只能在已有的考试里填分。</p>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="exName" placeholder="考试名称，例如 数学周周清" style="flex:1">
+        </div>
+        <div class="row">
+          <select id="exCycle" style="flex:1">
+            <option value="0">只建这一场</option>
+            <option value="1">每周一次</option>
+            <option value="2">每两周一次</option>
+          </select>
+        </div>
+        <div class="row" id="exRangeRow" style="display:none">
+          <input type="date" id="exStart" style="flex:1" title="第一次的日期">
+          <input type="date" id="exEnd" style="flex:1" title="最后一次的日期">
+        </div>
+        <div class="row" id="exNumRow" style="display:none">
+          <input type="number" id="exFrom" value="1" min="1" max="99" style="flex:1" title="从第几次开始编号">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm" id="btnMakeExam">生成</button>
+        </div>
+        <div class="row"><span class="small muted" id="exTip">周期考试会按日期自动编号命名，比如「数学周周清 第1周」「第2周」。</span></div>
       </div>
 
       <div class="card" id="adminsCard">
@@ -982,9 +1028,10 @@ $("gateName").onkeydown = function(e){ if (e.key === "Enter") enterClass($("gate
 $("clsTag").onclick = function(){ showGate(); };
 
 function switchTab(name){
+  if (name === "fb"){ syncFbWho(); renderFb(); }
   var btns = $("tabs").querySelectorAll("button");
   for (var i=0;i<btns.length;i++) btns[i].className = (btns[i].getAttribute("data-tab") === name) ? "on" : "";
-  ["submit","rank","board","trend","admin","settings"].forEach(function(k){
+  ["submit","rank","board","fb","trend","admin","settings"].forEach(function(k){
     $("pane-" + k).className = "pane" + (k === name ? " on" : "");
   });
   if (name === "rank") renderRank();
@@ -1012,10 +1059,17 @@ function renderSubmitExamSelect(){
     o.value = name;
     sel.appendChild(o);
   });
-  var o = el("option", null, "＋ 新考试…");
-  o.value = "__new__";
-  sel.appendChild(o);
-  if (!list.length) sel.value = "__new__";
+  if (isAdmin()){
+    var o = el("option", null, "＋ 新考试…");
+    o.value = "__new__";
+    sel.appendChild(o);
+    if (!list.length) sel.value = "__new__";
+  } else if (!list.length){
+    sel.innerHTML = "";
+    var oe = el("option", null, "还没有考试，等管理员新建");
+    oe.value = "";
+    sel.appendChild(oe);
+  }
   syncNewExamInput();
 }
 function syncNewExamInput(){
@@ -1045,7 +1099,10 @@ function buildSubmitGrid(){
 $("btnSubmit").onclick = async function(){
   if (!cfgReady()){ toast("先到设置页填数据库地址"); switchTab("settings"); return; }
   var exam = $("sExam").value;
-  if (exam === "__new__") exam = clean($("sExamNew").value, 40);
+  if (exam === "__new__"){
+    if (!isAdmin()){ toast("考试只能由管理员新建，请从列表里选一场"); return; }
+    exam = clean($("sExamNew").value, 40);
+  }
   var name = clean($("sName").value || state.myName || "", 20);
   var cls = clean(myClass(), 20);
   if (!exam){ toast("考试名称没填"); return; }
@@ -2417,6 +2474,143 @@ $("btnCopySql").onclick = function(){
     navigator.clipboard.writeText(SQL_TEXT).then(function(){ toast("SQL 已复制"); },
       function(){ toast("复制失败，长按上面代码手动选"); });
   }catch(e){ toast("复制失败，长按上面代码手动选"); }
+};
+
+/* ================== 反馈 ================== */
+function fbWho(){
+  var n = (state.myName || "").trim(), c = (myClass() || "").trim();
+  return [c, n].filter(Boolean).join(" ");
+}
+async function renderFb(){
+  var box = $("fbList");
+  if (!box) return;
+  box.innerHTML = '<div class="small muted">读取中…</div>';
+  var rows = [];
+  try{
+    rows = await api("/rest/v1/feedback?select=id,created_at,name,class,text&order=created_at.desc&limit=60", { anon: true });
+  }catch(e){
+    box.innerHTML = '<div class="small muted">读取失败：' + esc(e.message) + "</div>";
+    return;
+  }
+  box.innerHTML = "";
+  if (!rows || !rows.length){ box.innerHTML = '<div class="emptytip">还没有反馈</div>'; return; }
+  rows.forEach(function(f){
+    var row = el("div", "qitem");
+    var head = el("div", "qhead");
+    var who = el("span", "pill", esc([f["class"], f.name].filter(Boolean).join(" ") || "匿名"));
+    head.appendChild(who);
+    var when = new Date(f.created_at);
+    head.appendChild(el("span", "small muted", when.toLocaleString()));
+    var del = null;
+    if (isAdmin()){
+      del = el("button", "btn danger sm", "删");
+      del.onclick = async function(){
+        if (!confirm("删除这条反馈？")) return;
+        try{
+          await api("/rest/v1/feedback?id=eq." + encodeURIComponent(f.id), { method: "DELETE" });
+          toast("已删除"); renderFb();
+        }catch(e){ toast("删除失败：" + e.message); }
+      };
+      head.appendChild(del);
+    }
+    row.appendChild(head);
+    var body = el("div", "qtext");
+    body.textContent = f.text;
+    row.appendChild(body);
+    box.appendChild(row);
+  });
+}
+$("btnFbRefresh").onclick = function(){ renderFb(); };
+$("btnFbSend").onclick = async function(){
+  if (!cfgReady()){ toast("还没连上数据库"); switchTab("settings"); return; }
+  var t = clean($("fbText").value, 1000);
+  if (!t){ toast("写点内容再发"); return; }
+  var btn = this;
+  btn.disabled = true; btn.textContent = "发送中…";
+  try{
+    await api("/rest/v1/feedback", {
+      method: "POST",
+      anon: true,
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify([{ name: clean(state.myName || "", 20), "class": clean(myClass() || "", 20), text: t }])
+    });
+    $("fbText").value = "";
+    toast("已发送，管理员能看到");
+    renderFb();
+  }catch(e){
+    toast("发送失败：" + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = "发送";
+  }
+};
+function syncFbWho(){
+  var w = fbWho();
+  if ($("fbWho")) $("fbWho").textContent = w || "匿名";
+  if ($("fbTip")) $("fbTip").textContent = w ? ("以 " + w + " 的身份发送") : "匿名发送（建议先填班级姓名）";
+}
+
+/* ================== 新建 / 周期考试 ================== */
+function addMonths(d, n){ var x = new Date(d.getTime()); x.setDate(x.getDate() + n * 7); return x; }
+function isoDay(d){
+  var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return t.toISOString().slice(0, 10);
+}
+$("exCycle").onchange = function(){
+  var v = this.value;
+  $("exRangeRow").style.display = v === "0" ? "none" : "";
+  $("exNumRow").style.display = v === "0" ? "none" : "";
+};
+$("btnMakeExam").onclick = async function(){
+  if (!isAdmin()){ toast("只有管理员能新建考试"); return; }
+  var nm = clean($("exName").value, 40);
+  if (!nm){ toast("考试名称要填"); return; }
+  var cyc = parseInt($("exCycle").value, 10) || 0;
+  var btn = this;
+  var rows = [];
+  if (cyc === 0){
+    rows.push({ name: nm, day: null });
+  } else {
+    var st = $("exStart").value, en = $("exEnd").value;
+    if (!st || !en){ toast("周期考试要填起始和结束日期"); return; }
+    var d0 = new Date(st + "T00:00:00"), d1 = new Date(en + "T00:00:00");
+    if (d1 < d0){ toast("结束日期要在开始之后"); return; }
+    var from = parseInt($("exFrom").value, 10); if (!from || from < 1) from = 1;
+    var step = cyc; // 1=每周 2=每两周
+    var n = 0, guard = 0;
+    while (guard++ < 300){
+      var d = addMonths(d0, n * step);
+      if (d > d1) break;
+      var idx = from + n;
+      var label = cyc === 1 ? (" 第" + idx + "周") : (" 第" + idx + "次");
+      rows.push({ name: nm + label, day: isoDay(d) });
+      n++;
+    }
+    if (!rows.length){ toast("这个时间段生成不出考试"); return; }
+  }
+  btn.disabled = true; btn.textContent = "生成中…";
+  try{
+    for (var i=0;i<rows.length;i++){
+      try{
+        await api("/rest/v1/exams", {
+          method: "POST",
+          headers: { "Prefer": "resolution=ignore-duplicates,return=minimal" },
+          body: JSON.stringify([{ name: rows[i].name, day: rows[i].day }])
+        });
+      }catch(e){
+        // 已存在就跳过，其他错误往上抛
+        if (!/duplicate|already exists|23505/i.test(e.message)) throw e;
+      }
+    }
+    await fetchExams();
+    renderSubmitExamSelect();
+    renderAdmin();
+    $("exName").value = "";
+    toast("已生成 " + rows.length + " 场：" + rows[0].name + (rows.length > 1 ? " ～ " + rows[rows.length - 1].name : ""));
+  }catch(e){
+    toast("生成失败：" + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = "生成";
+  }
 };
 
 /* ================== 启动 ================== */
