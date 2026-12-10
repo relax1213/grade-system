@@ -299,6 +299,7 @@ input[type=file]::file-selector-button{
         <div class="row between">
           <select id="adExam" style="max-width:52vw"></select>
           <button class="btn ghost sm" id="btnRefresh">刷新</button>
+          <button class="btn danger sm" id="btnDelExam">删除考试</button>
         </div>
         <div class="row" style="margin-top:8px" id="adClassRow">
           <select id="adClassSel" style="flex:1"></select>
@@ -1758,6 +1759,32 @@ $("btnLogout").onclick = function(){
   toast("已退出");
 };
 $("btnRefresh").onclick = function(){ reloadAll(true); };
+$("adExam").onchange = function(){ cur.exam = this.value; renderAdmin(); };
+$("btnDelExam").onclick = async function(){
+  if (!isOwner()){ toast("只有主管理员能删除考试"); return; }
+  var exam = $("adExam").value || cur.exam;
+  if (!exam){ toast("先选一场考试"); return; }
+  var n = subsOfExam(exam).length;
+  if (!confirm("删除考试「" + exam + "」？\n连同这 " + n + " 条成绩记录一起删掉，删了不能恢复。")) return;
+  var btn = this;
+  btn.disabled = true; btn.textContent = "删除中…";
+  try{
+    await api("/rest/v1/submissions?exam=eq." + encodeURIComponent(exam), { method: "DELETE" });
+    await api("/rest/v1/exams?name=eq." + encodeURIComponent(exam), { method: "DELETE" });
+    await fetchExams();
+    await fetchSubs();
+    if (state.examMeta) delete state.examMeta[exam];
+    cur.exam = state.exams[0] || "";
+    renderAdmin();
+    renderSubmitExamSelect();
+    renderRank();
+    toast("已删除考试：" + exam);
+  }catch(e){
+    toast("删除失败：" + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = "删除考试";
+  }
+};
 
 async function reloadAll(showToast){
   if (!cfgReady()) return;
@@ -1815,6 +1842,7 @@ function renderAdmin(){
   var pick = fillSelect($("adExam"), list, cur.exam || list[0]);
   cur.exam = pick;
   renderExSubs(examSubs(pick));
+  if ($("btnDelExam")) $("btnDelExam").style.display = isOwner() ? "" : "none";
   var box = $("adList");
   box.innerHTML = "";
   if (!list.length){
