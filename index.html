@@ -192,6 +192,7 @@ input[type=file]::file-selector-button{
   <button data-tab="submit"><span class="ic">📝</span>提交成绩</button>
   <button data-tab="rank"><span class="ic">🏆</span>排名</button>
   <button data-tab="board"><span class="ic">❓</span>不会题板</button>
+  <button data-tab="hw"><span class="ic">📚</span>作业分享</button>
   <button data-tab="fb"><span class="ic">💬</span>成员反馈</button>
   <div class="dr-group" id="drAdminGroup">管理</div>
   <button data-tab="trend" data-admin="1"><span class="ic">📈</span>成绩趋势</button>
@@ -279,6 +280,29 @@ input[type=file]::file-selector-button{
     <div class="card">
       <div class="row between"><strong>大家的不会题</strong><button class="btn ghost sm" id="btnBoardRefresh">刷新</button></div>
       <div id="boardList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <!-- ===== 作业分享 ===== -->
+  <section class="pane" id="pane-hw">
+    <div class="card">
+      <div class="row between"><strong>作业分享</strong><span class="small muted" id="hwWho"></span></div>
+      <p class="hint">可以分享作业做法、笔记或错题照片；这里只显示自己班发的内容。</p>
+      <div class="row" style="margin-top:8px">
+        <textarea id="hwText" rows="3" maxlength="2000" placeholder="写点说明（可选）"></textarea>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="btn ghost sm" style="cursor:pointer;display:inline-block">
+          拍照 / 选图
+          <input type="file" id="hwImg" accept="image/*" style="display:none">
+        </label>
+        <span class="small muted" id="hwImgTip">没选图</span>
+        <button class="btn sm" id="btnHwPost" style="margin-left:auto">发布</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row between"><strong>本班作业分享</strong><button class="btn ghost sm" id="btnHwRefresh">刷新</button></div>
+      <div id="hwList" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -578,6 +602,7 @@ var state = {
   myClass: "",
   admClass: "all",
   pendingImg: "",
+  pendingHwImg: "",
   questions: [],
   answers: []
 };
@@ -1103,11 +1128,12 @@ function switchTab(name){
     if (b.parentElement && b.parentElement.id === "drawer") b.classList.toggle("on", on);
     else b.className = on ? "on" : "";
   });
-  ["submit","rank","board","fb","trend","admin","settings"].forEach(function(k){
+  ["submit","rank","board","hw","fb","trend","admin","settings"].forEach(function(k){
     $("pane-" + k).className = "pane" + (k === name ? " on" : "");
   });
   if (name === "rank") renderRank();
   if (name === "board"){ if (!state.questions.length) loadBoard(); else renderBoard(); }
+  if (name === "hw") renderHw();
   if (name === "trend") renderTrend();
   if (name === "admin") renderAdmin();
   if (name === "settings") renderSettings();
@@ -2675,6 +2701,105 @@ $("btnFbSend").onclick = async function(){
     btn.disabled = false; btn.textContent = "发送";
   }
 };
+async function renderHw(){
+  var box = $("hwList");
+  if (!box) return;
+  var w = $("hwWho");
+  if (w) w.textContent = (myClass() || "未选班级") + " · " + (state.myName || "未填姓名");
+  box.innerHTML = '<div class="small muted">读取中…</div>';
+  var rows = [];
+  try{
+    rows = await api("/rest/v1/homework?select=id,created_at,name,class,text,image&order=created_at.desc&limit=60", { anon: true });
+  }catch(e){
+    box.innerHTML = '<div class="small muted">读取失败：' + esc(e.message) + "</div>";
+    return;
+  }
+  var cls = viewClass();
+  rows = (rows || []).filter(function(r){ return cls === undefined || (r["class"] || "") === cls; });
+  box.innerHTML = "";
+  if (!rows.length){ box.innerHTML = '<div class="emptytip">本班还没有作业分享</div>'; return; }
+  rows.forEach(function(h){
+    var card = el("div", "qcard");
+    card.style.border = "1px solid rgba(255,255,255,.09)";
+    card.style.borderRadius = "10px";
+    card.style.padding = "10px 12px";
+    card.style.marginBottom = "10px";
+
+    var head = el("div", "row between");
+    var who = el("div");
+    who.innerHTML = "<strong>" + esc(h.name || "匿名") + "</strong> " +
+      '<span class="pill">' + esc(h["class"] || "未分班") + "</span> " +
+      '<span class="small muted">' + esc(whenText(h.created_at)) + "</span>";
+    head.appendChild(who);
+    if (canModerate(h["class"])){
+      var del = el("button", "btn danger sm", "删帖");
+      del.onclick = async function(){
+        if (!confirm("删除这条作业分享？")) return;
+        try{
+          await api("/rest/v1/homework?id=eq." + encodeURIComponent(h.id), { method: "DELETE" });
+          toast("已删除"); renderHw();
+        }catch(e){ toast("删除失败：" + e.message); }
+      };
+      head.appendChild(del);
+    }
+    card.appendChild(head);
+
+    if (h.text){
+      var body = el("div");
+      body.style.marginTop = "8px";
+      body.style.whiteSpace = "pre-wrap";
+      body.textContent = h.text;
+      card.appendChild(body);
+    }
+    var hwimg = safeImg(h.image);
+    if (hwimg){
+      var im = el("img");
+      im.src = hwimg;
+      im.style.width = "100%";
+      im.style.marginTop = "8px";
+      im.style.borderRadius = "8px";
+      im.style.display = "block";
+      card.appendChild(im);
+    }
+    box.appendChild(card);
+  });
+}
+$("hwImg").onchange = function(){
+  var f = this.files && this.files[0];
+  if (!f) return;
+  pickImage(f, function(dataUrl){
+    state.pendingHwImg = dataUrl;
+    $("hwImgTip").textContent = "已选图 " + Math.round((dataUrl.length / 1024)) + "KB";
+  });
+  this.value = "";
+};
+$("btnHwPost").onclick = async function(){
+  if (!cfgReady()){ toast("还没连接数据库"); return; }
+  if (!myClass() || !state.myName){ toast("先填班级和姓名"); showGate(); return; }
+  var txt = clean($("hwText").value, 2000);
+  var img = safeImg(state.pendingHwImg);
+  if (!txt && !img){ toast("写点说明或者传张图"); return; }
+  var btn = this;
+  btn.disabled = true; btn.textContent = "发布中…";
+  try{
+    await api("/rest/v1/homework", {
+      method: "POST",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify([{ "class": myClass(), name: state.myName, text: txt, image: img }])
+    });
+    $("hwText").value = "";
+    state.pendingHwImg = "";
+    $("hwImgTip").textContent = "没选图";
+    toast("已发布到本班");
+    renderHw();
+  }catch(e){
+    toast("发布失败：" + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = "发布";
+  }
+};
+$("btnHwRefresh").onclick = function(){ renderHw(); };
+
 function syncFbWho(){
   var w = fbWho();
   if ($("fbWho")) $("fbWho").textContent = w || "匿名";
