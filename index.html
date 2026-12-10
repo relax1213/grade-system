@@ -152,7 +152,7 @@ input[type=file]::file-selector-button{
     <div class="chips" id="gateChips"></div>
     <button class="btn" id="gateGo" style="width:100%;margin-top:14px">进入</button>
     <p class="hint" id="gateDisc" style="margin-top:14px;font-size:11px;line-height:1.7">
-      免责声明：本系统仅用于班级内部成绩登记与学习交流，成绩由同学自行提交，仅供参考，不作为学校官方成绩依据；请勿用于商业用途或对外发布他人成绩。
+      免责声明：本班集仅用于班级内部学习交流，成绩由同学自行提交，仅供参考，不作为学校官方成绩依据；请勿用于商业用途或对外发布他人成绩。
       <br><span class="muted">© 2026 relax1213 · github.com/relax1213</span>
     </p>
   </div>
@@ -169,7 +169,7 @@ input[type=file]::file-selector-button{
     <button id="btnMenu" aria-label="打开菜单">☰</button>
     <div class="titles">
       <h1>班集</h1>
-      <div class="sub" id="hSub">7 科 · 在线汇总</div>
+      <div class="sub" id="hSub">班级学习小站</div>
     </div>
     <span class="pill" id="clsTag" style="cursor:pointer;margin-right:6px">未选班级</span>
     <span class="pill" id="linkTag">未连接</span>
@@ -197,7 +197,7 @@ input[type=file]::file-selector-button{
   <div class="dr-group" id="drAdminGroup">管理</div>
   <button data-tab="trend" data-admin="1"><span class="ic">📈</span>成绩趋势</button>
   <button data-tab="admin" data-admin="1" data-login="1"><span class="ic">⚙️</span>管理后台</button>
-  <div class="dr-group">系统</div>
+  <div class="dr-group">设置</div>
   <button data-tab="settings"><span class="ic">🔧</span>设置</button>
 </aside>
 
@@ -310,7 +310,7 @@ input[type=file]::file-selector-button{
   <section class="pane" id="pane-fb">
     <div class="card">
       <div class="row between"><strong>给管理员提意见</strong><span class="small muted" id="fbWho"></span></div>
-      <p class="hint">系统不好用、想加功能、哪场考试录错了，都可以在这里说，管理员能看到。</p>
+      <p class="hint">这里不好用、想加功能、哪场考试录错了，都可以在这里说，管理员能看到。</p>
       <div class="row" style="margin-top:8px">
         <textarea id="fbText" rows="3" maxlength="1000" placeholder="写点想说的（1000 字以内）"></textarea>
       </div>
@@ -401,7 +401,7 @@ input[type=file]::file-selector-button{
         </div>
         <div id="adminUsers" style="margin-top:8px"></div>
         <div id="addDeputyBox" style="display:none;margin-top:10px">
-          <p class="hint" style="margin-top:0">从提交名单里挑一个人，点一下就能设成副管理员：系统自动给他开账号（账号就是「班级+姓名」，如 715张三），密码可以自己填。</p>
+          <p class="hint" style="margin-top:0">从提交名单里挑一个人，点一下就能设成副管理员：会自动给他开账号（账号就是「班级+姓名」，如 715张三），密码可以自己填。</p>
           <div class="row" style="margin-top:8px">
             <select id="depPick" style="flex:1"><option value="">读取名单中…</option></select>
             <button class="btn ghost sm" id="btnDepReload">刷新</button>
@@ -1791,7 +1791,7 @@ $("btnSaveMe").onclick = function(){
 
 /* ================== 版权 / 免责 ================== */
 var DISC_TEXT = "免责声明\n\n" +
-  "1. 本系统是个人免费做的班级成绩登记工具，仅用于班级内部学习交流。\n" +
+  "1. 本班集是个人免费做的班级学习工具，仅用于班级内部学习交流。\n" +
   "2. 成绩由同学自行填写，未经老师核对，仅供参考，不作为学校官方成绩或任何评优依据。\n" +
   "3. 请勿用于商业用途，请勿把他人成绩对外发布或传播。\n" +
   "4. 数据存放在第三方数据库（Supabase），请自行注意隐私；如不愿公开成绩，请不要提交。\n" +
