@@ -340,6 +340,7 @@ input[type=file]::file-selector-button{
         </div>
         <div class="row between" style="margin-top:10px"><strong class="small">考哪些科目</strong></div>
         <div class="row" id="exSubs" style="flex-wrap:wrap;gap:6px"></div>
+        <div class="row" id="exFulls" style="flex-wrap:wrap;gap:6px;margin-top:6px"></div>
         <div class="row" style="margin-top:8px">
           <button class="btn sm" id="btnMakeExam">生成</button>
           <button class="btn ghost sm" id="btnSaveExamSubs">保存科目到选中的考试</button>
@@ -789,10 +790,15 @@ function cacheLoad(){
 }
 
 async function fetchExams(){
-  var rows = await api("/rest/v1/exams?select=name,created_at,subs&order=created_at.asc");
+  var rows = await api("/rest/v1/exams?select=name,created_at,subs,fulls&order=created_at.asc");
   state.exams = (rows || []).map(function(r){ return r.name; });
   state.examMeta = {};
-  (rows || []).forEach(function(r){ state.examMeta[r.name] = { subs: Array.isArray(r.subs) ? r.subs : null }; });
+  (rows || []).forEach(function(r){
+    state.examMeta[r.name] = {
+      subs: Array.isArray(r.subs) ? r.subs : null,
+      fulls: (r.fulls && typeof r.fulls === "object") ? r.fulls : {}
+    };
+  });
   return state.exams;
 }
 /* 这场考试要考哪些科目；老数据没有记录就是 7 科 */
@@ -800,6 +806,12 @@ function examSubs(name){
   var m = state.examMeta && state.examMeta[name];
   if (m && Array.isArray(m.subs) && m.subs.length) return m.subs.slice();
   return SUBJ.slice();
+}
+/* 这场考试某科满分；没单独设就用全局默认 */
+function examFull(exam, subj){
+  var m = state.examMeta && state.examMeta[exam];
+  if (m && m.fulls && typeof m.fulls[subj] === "number" && m.fulls[subj] > 0) return m.fulls[subj];
+  return state.full[subj] || 100;
 }
 async function ensureExam(name){
   if (state.exams.indexOf(name) >= 0) return;
@@ -918,7 +930,7 @@ function subjStat(exam, subj, cls){
     if (v != null) arr.push(v);
   });
   if (!arr.length) return null;
-  var full = state.full[subj] || 100;
+  var full = examFull(exam, subj) || 100;
   var sum = 0, max = arr[0], min = arr[0], pass = 0, good = 0;
   arr.forEach(function(v){
     sum += v;
@@ -1087,7 +1099,7 @@ function renderSubmitExamSelect(){
   }
   syncNewExamInput();
   var v0 = sel.value;
-  buildSubmitGrid(v0 && v0 !== "__new__" ? examSubs(v0) : SUBJ);
+  buildSubmitGrid(v0 && v0 !== "__new__" ? examSubs(v0) : SUBJ, v0 && v0 !== "__new__" ? v0 : null);
 }
 function syncNewExamInput(){
   var isNew = $("sExam").value === "__new__";
@@ -1097,11 +1109,11 @@ function syncNewExamInput(){
 $("sExam").onchange = function(){
   syncNewExamInput();
   var v = this.value;
-  if (v && v !== "__new__") buildSubmitGrid(examSubs(v));
+  if (v && v !== "__new__") buildSubmitGrid(examSubs(v), v);
   else buildSubmitGrid(SUBJ);
 };
 
-function buildSubmitGrid(subs){
+function buildSubmitGrid(subs, exam){
   var g = $("sGrid");
   if (!g) return;
   var list = (subs && subs.length) ? subs : SUBJ;
@@ -1110,7 +1122,7 @@ function buildSubmitGrid(subs){
   g.innerHTML = "";
   list.forEach(function(s){
     var cell = el("div", "scell");
-    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + (state.full[s] || 100)));
+    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + examFull(exam, s)));
     var inp = el("input");
     inp.type = "number";
     inp.inputMode = "decimal";
@@ -1141,7 +1153,7 @@ $("btnSubmit").onclick = async function(){
     var raw = inputs[i].value.trim();
     if (raw === ""){ empty++; inputs[i].className = ""; continue; }
     var v = num(raw);
-    var full = state.full[s];
+    var full = examFull(exam, s);
     if (v == null || v > full){
       inputs[i].className = "bad";
       toast(s + " 要在 0~" + full + " 之间");
@@ -1218,7 +1230,7 @@ function renderRank(){
     return;
   }
   var S = examSubs(pick);
-  var totalFull = S.reduce(function(a,s){ return a + (state.full[s] || 100); }, 0);
+  var totalFull = S.reduce(function(a,s){ return a + examFull(pick, s); }, 0);
   var sum = 0, best = -1, worst = 1e9, bn = "", wn = "";
   rows.forEach(function(r){
     sum += r.total;
@@ -1263,8 +1275,9 @@ function renderRank(){
       if (v == null) td.innerHTML = '<span class="muted">—</span>';
       else {
         td.textContent = fmt(v);
-        if (v >= state.full[s] * ((state.good[s] || 85) / 100)) td.style.color = "var(--ok)";
-        else if (v < state.full[s] * 0.6) td.style.color = "var(--bad)";
+        var fl = examFull(pick, s);
+        if (v >= fl * ((state.good[s] || 85) / 100)) td.style.color = "var(--ok)";
+        else if (v < fl * 0.6) td.style.color = "var(--bad)";
       }
       tr.appendChild(td);
     });
@@ -1986,7 +1999,7 @@ function renderAdmin(){
           cell.style.borderRadius = "8px";
           cell.style.padding = "6px 8px";
           cell.innerHTML = "<span class='muted'>" + esc(sub) + "</span><br><strong>" +
-            (v == null ? "缺考" : fmt(v)) + "</strong><span class='small muted'> / " + state.full[sub] + "</span>";
+            (v == null ? "缺考" : fmt(v)) + "</strong><span class='small muted'> / " + examFull(exam, sub) + "</span>";
           det.appendChild(cell);
         });
         var when = s.updated_at || s.created_at;
@@ -2033,7 +2046,7 @@ function openEditor(sub){
   var inputs = {};
   examSubs(exam).forEach(function(s){
     var cell = el("div", "scell");
-    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + (state.full[s] || 100)));
+    cell.appendChild(el("label", null, esc(SHORT[s] || s) + " " + examFull(exam, s)));
     var inp = el("input");
     inp.type = "number";
     inp.inputMode = "decimal";
@@ -2057,7 +2070,7 @@ function openEditor(sub){
       var s = SUBJ[i], raw = inputs[s].value.trim();
       if (raw === "") continue;
       var v = num(raw);
-      if (v == null || v > state.full[s]){ toast(s + " 超出范围"); return; }
+      if (v == null || v > examFull(exam, s)){ toast(s + " 超出范围"); return; }
       scores[s] = v;
     }
     bSave.disabled = true;
@@ -2319,7 +2332,7 @@ $("btnBulk").onclick = async function(){
     var scores = {};
     Object.keys(colMap).forEach(function(ci){
       var v = num(rows[r][ci]);
-      if (v != null && v <= state.full[colMap[ci]]) scores[colMap[ci]] = v;
+      if (v != null && v <= examFull(exam, colMap[ci])) scores[colMap[ci]] = v;
     });
     if (!Object.keys(scores).length){ fail++; continue; }
     var cls = clsCol >= 0 ? clean(rows[r][clsCol], 20) : "";
@@ -2618,6 +2631,8 @@ function renderExSubs(checked){
   var box = $("exSubs");
   if (!box) return;
   box.innerHTML = "";
+  var fb = $("exFulls");
+  if (fb) fb.innerHTML = "";
   var list = checked || SUBJ;
   SUBJ_ALL.forEach(function(s){
     var on = list.indexOf(s) >= 0;
@@ -2630,9 +2645,37 @@ function renderExSubs(checked){
     lab.appendChild(cb);
     lab.appendChild(document.createTextNode(s));
     if (on) lab.className = "pill ok";
-    cb.onchange = function(){ lab.className = "pill" + (cb.checked ? " ok" : ""); };
+    cb.onchange = function(){
+      lab.className = "pill" + (cb.checked ? " ok" : "");
+      var l2 = [];
+      box.querySelectorAll("input:checked").forEach(function(c){ l2.push(c.value); });
+      renderExSubs(l2);
+    };
     box.appendChild(lab);
   });
+  if (fb){
+    list.forEach(function(s){
+      var w = el("div", "scell");
+      w.style.minWidth = "86px";
+      w.appendChild(el("label", null, esc(SHORT[s] || s) + " 满分"));
+      var inp = el("input");
+      inp.type = "number"; inp.min = "1"; inp.step = "1";
+      inp.setAttribute("data-subj", s);
+      inp.value = examFull(cur.exam || "", s);
+      w.appendChild(inp);
+      fb.appendChild(w);
+    });
+  }
+}
+function pickedFulls(){
+  var out = {};
+  var box = $("exFulls");
+  if (!box) return out;
+  box.querySelectorAll("input[data-subj]").forEach(function(i){
+    var v = parseFloat(i.value);
+    if (isFinite(v) && v > 0) out[i.getAttribute("data-subj")] = Math.round(v * 10) / 10;
+  });
+  return out;
 }
 function pickedSubs(){
   var out = [];
@@ -2651,14 +2694,16 @@ $("btnSaveExamSubs").onclick = async function(){
   if (!cur.exam){ toast("先在管理页选一场考试"); return; }
   var chosen = pickedSubs();
   if (!chosen.length){ toast("至少勾一个科目"); return; }
+  var fulls = pickedFulls();
   try{
     await api("/rest/v1/exams?name=eq." + encodeURIComponent(cur.exam), {
       method: "PATCH",
       headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify({ subs: chosen })
+      body: JSON.stringify({ subs: chosen, fulls: fulls })
     });
     var m = state.examMeta[cur.exam] = state.examMeta[cur.exam] || {};
     m.subs = chosen;
+    m.fulls = fulls;
     await fetchExams();
     renderAdmin(); renderSubmitExamSelect(); renderRank();
     toast("「" + cur.exam + "」现在只考：" + chosen.join("、"));
@@ -2672,6 +2717,7 @@ $("btnMakeExam").onclick = async function(){
   var btn = this;
   var chosen = pickedSubs();
   if (!chosen.length){ toast("至少勾一个科目"); return; }
+  var fulls = pickedFulls();
   var rows = [];
   if (cyc === 0){
     rows.push({ name: nm, day: null });
@@ -2700,7 +2746,7 @@ $("btnMakeExam").onclick = async function(){
         await api("/rest/v1/exams", {
           method: "POST",
           headers: { "Prefer": "resolution=ignore-duplicates,return=minimal" },
-          body: JSON.stringify([{ name: rows[i].name, day: rows[i].day, subs: chosen }])
+          body: JSON.stringify([{ name: rows[i].name, day: rows[i].day, subs: chosen, fulls: fulls }])
         });
       }catch(e){
         // 已存在就跳过，其他错误往上抛
