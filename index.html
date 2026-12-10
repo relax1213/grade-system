@@ -27,13 +27,18 @@ header{
 .brand{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .brand h1{font-size:16px;margin:0;font-weight:700}
 .brand .sub{font-size:11px;color:var(--dim)}
-nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 0;scrollbar-width:none}
-nav.tabs::-webkit-scrollbar{display:none}
-nav.tabs button{
-  flex:0 0 auto; border:1px solid var(--line); background:var(--bg2); color:var(--dim);
-  padding:7px 13px; border-radius:999px; font-size:13px; cursor:pointer;
-}
-nav.tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+nav.tabs{display:none}
+#btnMenu{flex:none;width:38px;height:38px;border:1px solid var(--line);background:var(--bg2);color:var(--fg);border-radius:10px;font-size:18px;cursor:pointer}
+.brand>.titles{flex:1;min-width:0}
+#drawerMask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55;opacity:0;pointer-events:none;transition:opacity .22s ease}
+#drawer{position:fixed;left:0;top:0;bottom:0;width:76vw;max-width:300px;background:#1c232d;border-right:1px solid var(--line);z-index:60;transform:translateX(-102%);transition:transform .24s ease;display:flex;flex-direction:column;padding:18px 0 24px;overflow-y:auto}
+body.drawer-open #drawerMask{opacity:1;pointer-events:auto}
+body.drawer-open #drawer{transform:none}
+.dr-title{font-size:17px;font-weight:700;padding:0 20px 14px}
+.dr-group{padding:16px 20px 6px;font-size:12px;color:var(--dim)}
+#drawer button{display:block;width:100%;text-align:left;background:none;border:0;color:#e6edf3;font-size:15px;padding:12px 20px;cursor:pointer;display:flex;gap:10px;align-items:center}
+#drawer button.on{background:rgba(76,154,255,.16);color:var(--accent);font-weight:600}
+#drawer button .ic{width:22px;text-align:center}
 main{padding:12px 12px 0;max-width:900px;margin:0 auto}
 .pane{display:none}
 .pane.on{display:block;animation:fade .18s ease}
@@ -160,7 +165,8 @@ input[type=file]::file-selector-button{
 </div>
 <header>
   <div class="brand">
-    <div>
+    <button id="btnMenu" aria-label="打开菜单">☰</button>
+    <div class="titles">
       <h1>班级成绩系统</h1>
       <div class="sub" id="hSub">7 科 · 在线汇总</div>
     </div>
@@ -177,6 +183,21 @@ input[type=file]::file-selector-button{
     <button data-tab="settings">设置</button>
   </nav>
 </header>
+
+<div id="drawerMask"></div>
+<aside id="drawer" aria-label="菜单">
+  <div class="dr-title">班级成绩系统</div>
+  <div class="dr-group">学生</div>
+  <button data-tab="submit"><span class="ic">📝</span>提交成绩</button>
+  <button data-tab="rank"><span class="ic">🏆</span>排名</button>
+  <button data-tab="board"><span class="ic">❓</span>不会题板</button>
+  <button data-tab="fb"><span class="ic">💬</span>成员反馈</button>
+  <div class="dr-group" id="drAdminGroup">管理</div>
+  <button data-tab="trend" data-admin="1"><span class="ic">📈</span>成绩趋势</button>
+  <button data-tab="admin" data-admin="1" data-login="1"><span class="ic">⚙️</span>管理后台</button>
+  <div class="dr-group">系统</div>
+  <button data-tab="settings"><span class="ic">🔧</span>设置</button>
+</aside>
 
 <main>
   <!-- ===== 提交 ===== -->
@@ -849,6 +870,20 @@ async function deleteSub(id){
 }
 
 /* ================== 计算 ================== */
+function shortExam(ex){
+  var m = String(ex).match(/第([0-9]+)周/);
+  if (m){
+    var sub = "";
+    if (ex.indexOf("数学") >= 0) sub = "数";
+    else if (ex.indexOf("英语") >= 0) sub = "英";
+    else if (ex.indexOf("语文") >= 0) sub = "语";
+    else if (ex.indexOf("体育") >= 0) sub = "体";
+    return sub + m[1] + "周";
+  }
+  var m2 = String(ex).match(/第([0-9]+)次/);
+  if (m2) return m2[1] + "次";
+  return ex.length > 4 ? ex.slice(0, 4) + "…" : ex;
+}
 function examsOfSubs(){
   var seen = {}, out = [];
   state.subs.forEach(function(s){
@@ -958,10 +993,16 @@ function refreshHeader(){
   else if (loggedIn() && isAdmin()){ tag.textContent = isOwner() ? "主管理员" : "副管理员"; tag.className = "pill ok"; }
   else if (loggedIn()){ tag.textContent = "无管理权限"; tag.className = "pill warn"; }
   else { tag.textContent = "已连接"; tag.className = "pill ok"; }
-  var admins = document.querySelectorAll('#tabs button[data-admin="1"]');
+  var admins = document.querySelectorAll('#tabs button[data-admin="1"], #drawer button[data-admin="1"]');
   for (var i=0;i<admins.length;i++){
     var forceShow = admins[i].getAttribute("data-login") === "1";
     admins[i].style.display = (isAdmin() || forceShow) ? "" : "none";
+  }
+  var ag = $("drAdminGroup");
+  if (ag){
+    var any = false;
+    document.querySelectorAll('#drawer button[data-admin="1"]').forEach(function(b){ if (b.style.display !== "none") any = true; });
+    ag.style.display = any ? "" : "none";
   }
   $("loginBox").style.display = (loggedIn() && isAdmin()) ? "none" : "";
   $("adminBody").style.display = (loggedIn() && isAdmin()) ? "" : "none";
@@ -1056,8 +1097,11 @@ $("clsTag").onclick = function(){ showGate(); };
 
 function switchTab(name){
   if (name === "fb"){ syncFbWho(); renderFb(); }
-  var btns = $("tabs").querySelectorAll("button");
-  for (var i=0;i<btns.length;i++) btns[i].className = (btns[i].getAttribute("data-tab") === name) ? "on" : "";
+  document.querySelectorAll('#tabs button, #drawer button[data-tab]').forEach(function(b){
+    var on = b.getAttribute("data-tab") === name;
+    if (b.parentElement && b.parentElement.id === "drawer") b.classList.toggle("on", on);
+    else b.className = on ? "on" : "";
+  });
   ["submit","rank","board","fb","trend","admin","settings"].forEach(function(k){
     $("pane-" + k).className = "pane" + (k === name ? " on" : "");
   });
@@ -1074,6 +1118,19 @@ $("tabs").onclick = function(e){
   if (!b) return;
   if (b.getAttribute("data-admin") === "1" && !isAdmin()){ toast(loggedIn() ? "这个账号没有管理权限" : "先登录"); switchTab("admin"); return; }
   switchTab(b.getAttribute("data-tab"));
+};
+function setDrawer(o){
+  document.body.classList.toggle("drawer-open", o);
+  $("drawer").classList.toggle("open", o);
+}
+$("btnMenu").onclick = function(){ setDrawer(!document.body.classList.contains("drawer-open")); };
+$("drawerMask").onclick = function(){ setDrawer(false); };
+$("drawer").onclick = function(e){
+  var b = e.target.closest("button[data-tab]");
+  if (!b) return;
+  if (b.getAttribute("data-admin") === "1" && !isAdmin()){ toast(loggedIn() ? "这个账号没有管理权限" : "先登录"); switchTab("admin"); setDrawer(false); return; }
+  switchTab(b.getAttribute("data-tab"));
+  setDrawer(false);
 };
 
 /* ================== 提交页 ================== */
@@ -1351,7 +1408,9 @@ function lineChart(labels, series){
     svg += '<line x1="' + pl + '" y1="' + y.toFixed(1) + '" x2="' + (W-pr) + '" y2="' + y.toFixed(1) + '" stroke="#2a3340"/>';
     svg += '<text x="' + (pl-6) + '" y="' + (y+3.5).toFixed(1) + '" fill="#8b949e" font-size="9" text-anchor="end">' + fmt(v,0) + "</text>";
   }
+  var step = labels.length > 6 ? Math.ceil(labels.length / 6) : 1;
   labels.forEach(function(lb, i){
+    if (step > 1 && i % step !== 0) return;
     var anchor = labels.length === 1 ? "middle" : (i === 0 ? "start" : (i === labels.length - 1 ? "end" : "middle"));
     svg += '<text x="' + X(i).toFixed(1) + '" y="' + (H-8) + '" fill="#8b949e" font-size="9" text-anchor="' + anchor + '">' + esc(lb) + "</text>";
   });
@@ -1427,7 +1486,7 @@ function renderTrend(){
 
   var labels = [], mine = [], cls = [];
   exams.forEach(function(ex){
-    labels.push(ex.length > 5 ? ex.slice(0,5) + "…" : ex);
+    labels.push(shortExam(ex));
     var sub = null, list = dedupe(subsOfExam(ex, ec));
     for (var i=0;i<list.length;i++) if (list[i].name === cur.trendPerson){ sub = list[i]; break; }
     if (cur.trendSubject === "总分"){
