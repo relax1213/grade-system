@@ -261,7 +261,7 @@ input[type=file]::file-selector-button{
   <section class="pane" id="pane-board">
     <div class="card">
       <div class="row between"><strong>不会题板</strong><span class="small muted" id="boardCls"></span></div>
-      <p class="hint">不会的题拍下来发这里，全校同学都能看到，也都能在下面回答。</p>
+      <p class="hint">不会的题拍下来发这里，全校同学都能看到，也都能在下面回答；题目和作业分享只保留 7 天，超过会自动清理。</p>
       <div class="row" style="margin-top:8px">
         <span class="pill" id="bWho">还没填班级姓名</span>
         <span class="small muted">发帖会带上班级和姓名</span>
@@ -288,7 +288,7 @@ input[type=file]::file-selector-button{
   <section class="pane" id="pane-hw">
     <div class="card">
       <div class="row between"><strong>作业分享</strong><span class="small muted" id="hwWho"></span></div>
-      <p class="hint">可以分享作业做法、笔记或错题照片；这里只显示自己班发的内容。</p>
+      <p class="hint">可以分享作业做法、笔记或错题照片；这里只显示自己班发的内容；分享只保留 7 天，超过会自动清理。</p>
       <div class="row" style="margin-top:8px">
         <textarea id="hwText" rows="3" maxlength="2000" placeholder="写点说明（可选）"></textarea>
       </div>
@@ -1910,6 +1910,10 @@ $("btnDelExam").onclick = async function(){
   }
 };
 
+async function purgeOldPosts(){
+  if (!cfgReady()) return;
+  try{ await api("/rest/v1/rpc/purge_old_posts", { method: "POST", body: "{}" }); }catch(e){}
+}
 async function reloadAll(showToast){
   if (!cfgReady()) return;
   try{
@@ -1923,6 +1927,7 @@ async function reloadAll(showToast){
       await new Promise(function(r){ setTimeout(r, 700); });
       try{ await fetchSubs(); }catch(e){}
     }
+    try{ await purgeOldPosts(); }catch(e){}
     refreshHeader();
     if ($("pane-admin").className.indexOf("on") >= 0) renderAdmin();
     if ($("pane-submit").className.indexOf("on") >= 0) renderSubmitExamSelect();
