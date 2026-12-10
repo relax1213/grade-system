@@ -249,6 +249,7 @@ input[type=file]::file-selector-button{
       </div>
       <div id="trendChart"></div>
       <p class="hint" id="trendHint"></p>
+      <p class="hint">趋势只对齐包含该科目的考试；分数已折算为标准满分：语数英 120 分，其他科目 100 分。</p>
     </div>
     <div class="card">
       <strong>每次考试明细</strong>
@@ -859,6 +860,29 @@ function examFull(exam, subj){
   var m = state.examMeta && state.examMeta[exam];
   if (m && m.fulls && typeof m.fulls[subj] === "number" && m.fulls[subj] > 0) return m.fulls[subj];
   return state.full[subj] || 100;
+}
+function stdFull(subj){
+  return ["语文", "数学", "英语"].indexOf(subj) >= 0 ? 120 : 100;
+}
+function normScore(exam, sub, subj){
+  var raw = scoreOf(sub, subj);
+  if (raw == null) return null;
+  var full = examFull(exam, subj);
+  if (!full || full <= 0) full = stdFull(subj);
+  return Math.round(raw / full * stdFull(subj) * 10) / 10;
+}
+function avgScoreList(list){
+  if (!list || !list.length) return null;
+  return list.reduce(function(a, b){ return a + b; }, 0) / list.length;
+}
+function totalNorm(exam, sub){
+  var es = examSubs(exam);
+  var t = 0, has = false;
+  es.forEach(function(subj){
+    var n = normScore(exam, sub, subj);
+    if (n != null){ t += n; has = true; }
+  });
+  return has ? Math.round(t * 10) / 10 : null;
 }
 async function ensureExam(name){
   if (state.exams.indexOf(name) >= 0) return;
@@ -1504,7 +1528,9 @@ function renderTrend(){
 
   var chartBox = $("trendChart"), tbox = $("trendTable"), hint = $("trendHint");
   tbox.innerHTML = "";
-  var exams = examsOfSubs();
+  var exams = examsOfSubs().filter(function(ex){
+    return cur.trendSubject === "总分" || examSubs(ex).indexOf(cur.trendSubject) >= 0;
+  });
   if (!names.length || !exams.length){
     chartBox.innerHTML = '<div class="emptytip">还没有数据</div>';
     hint.textContent = "";
@@ -1517,14 +1543,13 @@ function renderTrend(){
     var sub = null, list = dedupe(subsOfExam(ex, ec));
     for (var i=0;i<list.length;i++) if (list[i].name === cur.trendPerson){ sub = list[i]; break; }
     if (cur.trendSubject === "总分"){
-      mine.push(sub ? totalOf(sub, examSubs(ex)).total : null);
-      var es = examSubs(ex);
-      var ts = list.map(function(x){ return totalOf(x, es).total; }).filter(function(v){ return v != null; });
-      cls.push(ts.length ? ts.reduce(function(a,b){ return a+b; },0)/ts.length : null);
+      mine.push(sub ? totalNorm(ex, sub) : null);
+      var ts = list.map(function(x){ return totalNorm(ex, x); }).filter(function(v){ return v != null; });
+      cls.push(avgScoreList(ts));
     } else {
-      mine.push(sub ? scoreOf(sub, cur.trendSubject) : null);
-      var st = subjStat(ex, cur.trendSubject);
-      cls.push(st ? st.avg : null);
+      mine.push(sub ? normScore(ex, sub, cur.trendSubject) : null);
+      var ts = list.map(function(x){ return normScore(ex, x, cur.trendSubject); }).filter(function(v){ return v != null; });
+      cls.push(avgScoreList(ts));
     }
   });
 
