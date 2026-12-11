@@ -2266,7 +2266,7 @@ async function renderAdmins(){
     row.appendChild(el("span", "pill" + (a.role === "owner" ? " ok" : ""), a.role === "owner" ? "主管理员" : "副管理员"));
     if (a.role !== "owner") row.appendChild(el("span", "pill", esc(a["class"] || "未设班级")));
     if (isOwner() && a.role !== "owner"){
-      var pw = el("div", "small muted", "密码：" + esc(a.pwd || "（未记录）"));
+      var pw = el("div", "small muted", "密码：已加密保存，不显示明文；创建时请记下初始密码");
       pw.style.width = "100%";
       pw.style.marginTop = "2px";
       row.appendChild(pw);
@@ -2526,6 +2526,21 @@ function parseImportedText(text){
   out.forEach(function(row){ row.matchIdx = impMatch(row.raw, row.cls, people); });
   return out;
 }
+function scoreText(scores){
+  return Object.keys(scores || {}).map(function(k){ return k + "=" + scores[k]; }).join(", ");
+}
+function parseScoreText(txt){
+  var out = {};
+  String(txt || "").split(/[,，;；]/).forEach(function(part){
+    var kv = part.split(/[=＝:：]/);
+    if (kv.length < 2) return;
+    var k = clean(kv[0], 20).replace(/\s/g, "");
+    var sub = ALIAS[k];
+    var v = num(kv[1]);
+    if (sub && v != null) out[sub] = v;
+  });
+  return out;
+}
 function renderImpPreview(){
   var box = $("impPreview"), tip = $("impTip");
   if (!box) return;
@@ -2548,7 +2563,12 @@ function renderImpPreview(){
   var tb = el("tbody");
   state.impRows.forEach(function(row){
     var tr = el("tr");
-    tr.appendChild(el("td", "name", esc(row.raw)));
+    var nameTd = el("td", "name");
+    var nameIn = el("input");
+    nameIn.value = row.raw;
+    nameIn.onchange = function(){ row.raw = clean(nameIn.value, 20); };
+    nameTd.appendChild(nameIn);
+    tr.appendChild(nameTd);
     var sel = el("select");
     var o0 = el("option", null, "未匹配（临时入库，不建账号）");
     o0.value = "-1"; sel.appendChild(o0);
@@ -2559,11 +2579,28 @@ function renderImpPreview(){
     sel.value = String(row.matchIdx);
     sel.onchange = function(){ row.matchIdx = parseInt(this.value, 10); renderImpPreview(); };
     tr.appendChild(sel);
-    tr.appendChild(el("td", null, esc(row.cls || "—")));
-    var scoreTxt = Object.keys(row.scores).map(function(k){ return k + " " + row.scores[k]; }).join("，");
-    tr.appendChild(el("td", null, scoreTxt || "—"));
-    var st = el("td", null, row.matchIdx >= 0 ? "已匹配" : "临时入库");
-    st.style.color = row.matchIdx >= 0 ? "var(--ok)" : "var(--warn)";
+    var clsTd = el("td", null);
+    var clsIn = el("input");
+    clsIn.value = row.cls || "";
+    clsIn.onchange = function(){ row.cls = clean(clsIn.value, 20); };
+    clsTd.appendChild(clsIn);
+    tr.appendChild(clsTd);
+    var scoreTd = el("td", null);
+    var scoreIn = el("input");
+    scoreIn.value = scoreText(row.scores);
+    scoreIn.onchange = function(){ row.scores = parseScoreText(scoreIn.value); };
+    scoreTd.appendChild(scoreIn);
+    tr.appendChild(scoreTd);
+    var st = el("td", null);
+    var stTxt = el("span", null, row.matchIdx >= 0 ? "已匹配" : "临时入库");
+    stTxt.style.color = row.matchIdx >= 0 ? "var(--ok)" : "var(--warn)";
+    var del = el("button", "btn danger sm", "删");
+    del.style.marginLeft = "8px";
+    del.onclick = function(){
+      state.impRows.splice(state.impRows.indexOf(row), 1);
+      renderImpPreview();
+    };
+    st.appendChild(stTxt); st.appendChild(del);
     tr.appendChild(st);
     tb.appendChild(tr);
   });
@@ -2617,7 +2654,7 @@ $("impSave").onclick = async function(){
     var ok = 0, temp = 0, skip = 0;
     for (var i = 0; i < state.impRows.length; i++){
       var row = state.impRows[i];
-      if (!Object.keys(row.scores).length){ skip++; continue; }
+      if (!Object.keys(row.scores).length || !row.raw){ skip++; continue; }
       var person = people[row.matchIdx];
       var useName = row.raw, isTemp = true;
       if (row.matchIdx >= 0 && person){ useName = person.name; isTemp = false; }
