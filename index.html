@@ -910,17 +910,17 @@ async function ensureExam(name){
   state.exams.push(name);
 }
 async function fetchSubs(){
-  var rows = await api("/rest/v1/submissions?select=id,created_at,updated_at,exam,name,class,scores&order=exam.asc,created_at.asc");
+  var rows = await api("/rest/v1/submissions?select=id,created_at,updated_at,exam,name,class,scores,temp&order=exam.asc,created_at.asc");
   state.subs = rows || [];
   cacheSave();
   return state.subs;
 }
-async function insertSub(exam, name, scores, cls){
+async function insertSub(exam, name, scores, cls, temp){
   // 匿名角色只有 INSERT 权限，不能回读，所以用 return=minimal
   await api("/rest/v1/submissions", {
     method: "POST",
     headers: { "Prefer": "return=minimal" },
-    body: JSON.stringify([{ exam: exam, name: name, scores: scores, "class": cls || "" }])
+    body: JSON.stringify([{ exam: exam, name: name, scores: scores, "class": cls || "", temp: !!temp }])
   });
   return null;
 }
@@ -958,9 +958,10 @@ function examsOfSubs(){
   state.exams.forEach(function(e){ if (!seen[e]){ seen[e] = 1; out.push(e); } });
   return out;
 }
-function subsOfExam(exam, cls){
+function subsOfExam(exam, cls, includeTemp){
   return state.subs.filter(function(s){
     if (s.exam !== exam) return false;
+    if (!includeTemp && s.temp) return false;
     if (cls === undefined || cls === null) return true;
     return (s["class"] || "") === cls;
   });
@@ -1046,6 +1047,7 @@ function subjStat(exam, subj, cls){
 function namesInExams(cls){
   var seen = {}, out = [];
   state.subs.forEach(function(s){
+    if (s.temp) return;
     if (cls !== undefined && (s["class"] || "") !== cls) return;
     if (!seen[s.name]){ seen[s.name] = 1; out.push(s.name); }
   });
@@ -1998,7 +2000,7 @@ function renderAdmin(){
   var kw = $("adFilter").value.trim();
   var totalPeople = 0;
   list.slice().reverse().forEach(function(exam){
-    var items = subsOfExam(exam).filter(matchesScope);
+    var items = subsOfExam(exam, undefined, true).filter(matchesScope);
     if (kw) items = items.filter(function(s){ return s.name.indexOf(kw) >= 0; });
     items.sort(function(a,b){
       var ta = totalOf(a).total, tb = totalOf(b).total;
@@ -2061,7 +2063,7 @@ function renderAdmin(){
       var who = el("div", "who");
       who.style.flex = "1";
       who.style.minWidth = "90px";
-      who.innerHTML = esc(s.name) + " " + (s["class"] ? '<span class="pill">' + esc(s["class"]) + "</span>" : '<span class="pill">未分班</span>');
+      who.innerHTML = esc(s.name) + " " + (s["class"] ? '<span class="pill">' + esc(s["class"]) + "</span>" : '<span class="pill">未分班</span>') + (s.temp ? ' <span class="pill warn">临时</span>' : "");
       row.appendChild(who);
 
       var t = totalOf(s);
@@ -2322,6 +2324,7 @@ function refreshDepPick(){
   if (!sel) return;
   var seen = {}, opts = [];
   (state.subs || []).forEach(function(r){
+    if (r.temp) return;
     var n = clean(r.name, 20), c = clean(r["class"] || "", 20);
     if (!n) return;
     var k = c + "|" + n;
@@ -2537,7 +2540,8 @@ function renderImpPreview(){
     return;
   }
   var matched = state.impRows.filter(function(row){ return row.matchIdx >= 0; }).length;
-  tip.textContent = "共 " + state.impRows.length + " 条，已匹配 " + matched + " 条；未匹配 " + (state.impRows.length - matched) + " 条不会导入。";
+  var valid = state.impRows.filter(function(row){ return Object.keys(row.scores).length; }).length;
+  tip.textContent = "共 " + state.impRows.length + " 条，已匹配 " + matched + " 条；未匹配 " + (state.impRows.length - matched) + " 条会作为临时记录写入，不会创建管理员账号。";
   var table = el("table", "grade"), thead = el("thead"), trh = el("tr");
   ["原始姓名", "匹配到的人", "班级", "成绩", "状态"].forEach(function(h){ trh.appendChild(el("th", null, h)); });
   thead.appendChild(trh); table.appendChild(thead);
@@ -2546,7 +2550,7 @@ function renderImpPreview(){
     var tr = el("tr");
     tr.appendChild(el("td", "name", esc(row.raw)));
     var sel = el("select");
-    var o0 = el("option", null, "未匹配（临时，不导入）");
+    var o0 = el("option", null, "未匹配（临时入库，不建账号）");
     o0.value = "-1"; sel.appendChild(o0);
     people.forEach(function(p, pi){
       var o = el("option", null, p.name + "（" + (p.cls || "未分班") + "）");
@@ -2558,14 +2562,14 @@ function renderImpPreview(){
     tr.appendChild(el("td", null, esc(row.cls || "—")));
     var scoreTxt = Object.keys(row.scores).map(function(k){ return k + " " + row.scores[k]; }).join("，");
     tr.appendChild(el("td", null, scoreTxt || "—"));
-    var st = el("td", null, row.matchIdx >= 0 ? "已匹配" : "临时");
-    st.style.color = row.matchIdx >= 0 ? "var(--ok)" : "var(--dim)";
+    var st = el("td", null, row.matchIdx >= 0 ? "已匹配" : "临时入库");
+    st.style.color = row.matchIdx >= 0 ? "var(--ok)" : "var(--warn)";
     tr.appendChild(st);
     tb.appendChild(tr);
   });
   table.appendChild(tb);
   box.innerHTML = ""; box.appendChild(table);
-  $("impSave").disabled = matched === 0;
+  $("impSave").disabled = valid === 0;
 }
 $("impFile").onchange = function(){
   var f = this.files && this.files[0];
@@ -2604,29 +2608,31 @@ $("impSave").onclick = async function(){
   if (!examName){ toast("先选考试，或填新考试名称"); return; }
   var people = impPeople();
   var defaultCls = (state.admClass && state.admClass !== "all") ? state.admClass : "";
-  var valid = state.impRows.filter(function(row){ return row.matchIdx >= 0 && Object.keys(row.scores).length; });
-  if (!valid.length){ toast("没有可导入的已匹配记录"); return; }
+  var valid = state.impRows.filter(function(row){ return Object.keys(row.scores).length; });
+  if (!valid.length){ toast("没有可导入的记录"); return; }
   var btn = this;
   btn.disabled = true; btn.textContent = "导入中…";
   try{
     await ensureExam(examName);
-    var ok = 0, skip = 0;
+    var ok = 0, temp = 0, skip = 0;
     for (var i = 0; i < state.impRows.length; i++){
       var row = state.impRows[i];
-      if (row.matchIdx < 0){ skip++; continue; }
+      if (!Object.keys(row.scores).length){ skip++; continue; }
       var person = people[row.matchIdx];
-      if (!person || !Object.keys(row.scores).length){ skip++; continue; }
-      var cls = row.cls || person.cls || defaultCls;
+      var useName = row.raw, isTemp = true;
+      if (row.matchIdx >= 0 && person){ useName = person.name; isTemp = false; }
+      var cls = row.cls || (person && person.cls) || defaultCls;
       try{
-        await insertSub(examName, person.name, row.scores, cls);
+        await insertSub(examName, useName, row.scores, cls, isTemp);
         ok++;
+        if (isTemp) temp++;
       }catch(e){ skip++; }
     }
     await fetchExams();
     await fetchSubs();
     renderAdmin();
     renderSubmitExamSelect();
-    toast("导入成功 " + ok + " 条" + (skip ? "，跳过 " + skip + " 条" : ""));
+    toast("导入成功 " + ok + " 条" + (temp ? "（临时 " + temp + " 条）" : "") + (skip ? "，跳过 " + skip + " 条" : ""));
   }catch(e){
     toast("导入失败：" + e.message);
   }
