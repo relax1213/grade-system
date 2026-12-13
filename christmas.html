@@ -220,7 +220,13 @@ function switchTab(tab){
 }
 document.querySelectorAll(".tab[data-tab]").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
 
-$("btnSaveNick").onclick=()=>{ setNick($("myNick").value); toast("昵称已保存"); refreshNick(); };
+$("btnSaveNick").onclick=async()=>{
+  setNick($("myNick").value); await saveProfile(myNick()); toast("昵称已保存"); refreshNick();
+};
+async function saveProfile(nick){
+  if(!nick)return;
+  await api("/rest/v1/xmas_profiles?on_conflict=uid",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify([{uid:myUid(),nick}])}).catch(()=>{});
+}
 function refreshNick(){ $("myNick").value=myNick(); }
 
 /* ---------- 图片 ---------- */
@@ -277,10 +283,16 @@ $("btnSend").onclick=async()=>{
   if(!text && !state.image){ toast("写点话或加一张图"); return; }
   if(!anon && !sender){ toast("填昵称，或勾选匿名"); return; }
   if(!recipient && !anon && !sender){ toast("填昵称，或勾选匿名"); return; }
+  let recipientId=clean($("toId").value,80);
+  if(recipient && !recipientId){
+    const prows=await api("/rest/v1/xmas_profiles?select=uid&nick=eq."+encodeURIComponent(recipient)+"&limit=1").catch(()=>[]);
+    recipientId=(prows&&prows[0]&&prows[0].uid)||"";
+  }
   const btn=$("btnSend"); btn.disabled=true; btn.textContent="铃铛转一转…"; $("bellMask").classList.add("on");
   try{
+    await saveProfile(sender).catch(()=>{});
     await api("/rest/v1/xmas_messages",{ method:"POST", headers:{Prefer:"return=minimal"}, body:JSON.stringify([{
-      sender_id:myUid(), sender:anon?"匿名":sender, recipient, recipient_id:clean($("toId").value,80), anonymous:anon,
+      sender_id:myUid(), sender:anon?"匿名":sender, recipient, recipient_id:recipientId||null, anonymous:anon,
       text, image:state.image, public:!recipient, likes:0, liked_by:[], read_by:[]
     }])});
     if(recipient){ toast("私密留言已送到 " + recipient); } else { toast("已发到公共留言板"); }
@@ -345,8 +357,6 @@ $("btnMoreBoard").onclick=loadPublic;
 $("tabRecv").onclick=()=>{ state.inbox="recv"; $("tabRecv").classList.add("on"); $("tabSent").classList.remove("on"); loadInbox(); };
 $("tabSent").onclick=()=>{ state.inbox="sent"; $("tabSent").classList.add("on"); $("tabRecv").classList.remove("on"); loadInbox(); };
 async function loadInbox(){
-  const nick=myNick();
-  if(!nick){ $("inboxList").innerHTML='<div class="card empty">先在顶部保存昵称，才能收到私信</div>'; return; }
   const box=$("inboxList"); box.innerHTML='<div class="empty">读取中…</div>';
   try{
     const [recv,sent]=await Promise.all([
