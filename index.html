@@ -180,6 +180,7 @@ input[type=file]::file-selector-button{
     <button data-tab="rank">排名</button>
     <button data-tab="board">不会</button>
     <button data-tab="fb">反馈</button>
+    <button data-tab="ann">公告</button>
     <button data-tab="trend" data-admin="1">趋势</button>
     <button data-tab="admin" data-admin="1" data-login="1">管理</button>
     <button data-tab="settings">设置</button>
@@ -195,6 +196,7 @@ input[type=file]::file-selector-button{
   <button data-tab="board"><span class="ic">❓</span>不会题板</button>
   <button data-tab="hw"><span class="ic">📚</span>作业分享</button>
   <button data-tab="fb"><span class="ic">💬</span>成员反馈</button>
+  <button data-tab="ann"><span class="ic">📢</span>班级公告</button>
   <div class="dr-group" id="drAdminGroup">管理</div>
   <button data-tab="trend" data-admin="1"><span class="ic">📈</span>成绩趋势</button>
   <button data-tab="admin" data-admin="1" data-login="1"><span class="ic">⚙️</span>管理后台</button>
@@ -324,6 +326,23 @@ input[type=file]::file-selector-button{
     <div class="card">
       <div class="row between"><strong>大家的反馈</strong><button class="btn ghost sm" id="btnFbRefresh">刷新</button></div>
       <div id="fbList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <!-- ===== 公告 ===== -->
+  <section class="pane" id="pane-ann">
+    <div class="card">
+      <div class="row between"><strong>班级公告</strong><span class="small muted" id="annWho"></span></div>
+      <div id="annAdmin" style="display:none;margin-top:10px">
+        <input id="annTitle" maxlength="80" placeholder="公告标题，例如：下周一带作业本">
+        <div style="height:8px"></div>
+        <textarea id="annBody" rows="4" maxlength="2000" placeholder="公告内容"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="btnAnnPost">发布公告</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row between"><strong>最新公告</strong><button class="btn ghost sm" id="btnAnnRefresh">刷新</button></div>
+      <div id="annList" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -621,7 +640,8 @@ var state = {
   pendingHwImg: "",
   impRows: [],
   questions: [],
-  answers: []
+  answers: [],
+  announcements: []
 };
 var cur = { exam: null, rankExam: null, trendPerson: null, trendSubject: "总分" };
 
@@ -672,12 +692,12 @@ function pickImage(file, cb){
   fr.onload = function(){
     var img = new Image();
     img.onload = function(){
-      var max = 1200, w = img.width, h = img.height;
+      var max = 900, w = img.width, h = img.height;
       if (w > max || h > max){ var r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); }
       var cv = document.createElement("canvas");
       cv.width = w; cv.height = h;
       cv.getContext("2d").drawImage(img, 0, 0, w, h);
-      cb(cv.toDataURL("image/jpeg", 0.7));
+      cb(cv.toDataURL("image/jpeg", 0.68));
     };
     img.onerror = function(){ cb(String(fr.result || "")); };
     img.src = fr.result;
@@ -1170,11 +1190,12 @@ function switchTab(name){
     if (b.parentElement && b.parentElement.id === "drawer") b.classList.toggle("on", on);
     else b.className = on ? "on" : "";
   });
-  ["submit","rank","board","hw","fb","trend","admin","settings"].forEach(function(k){
+  ["submit","rank","board","hw","fb","ann","trend","admin","settings"].forEach(function(k){
     $("pane-" + k).className = "pane" + (k === name ? " on" : "");
   });
   if (name === "rank") renderRank();
   if (name === "board"){ if (!state.questions.length) loadBoard(); else renderBoard(); }
+  if (name === "ann") loadAnn();
   if (name === "hw") renderHw();
   if (name === "trend") renderTrend();
   if (name === "admin") renderAdmin();
@@ -1793,6 +1814,56 @@ $("btnPost").onclick = async function(){
   btn.disabled = false; btn.textContent = "发布";
 };
 $("btnBoardRefresh").onclick = function(){ loadBoard(); toast("已刷新"); };
+
+/* ================== 班级公告 ================== */
+async function loadAnn(){
+  if (!cfgReady()) return;
+  try{
+    state.announcements = await api("/rest/v1/announcements?select=*&order=created_at.desc&limit=60") || [];
+  }catch(e){ state.announcements = []; }
+  renderAnn();
+}
+function renderAnn(){
+  var box = $("annList"); if (!box) return;
+  var admin = isAdmin();
+  $("annAdmin").style.display = admin ? "" : "none";
+  $("annWho").textContent = (myClass() || "未选班级") + " · " + (state.myName || "未填姓名");
+  box.innerHTML = "";
+  if (!state.announcements.length){ box.innerHTML = '<div class="hint">暂无公告</div>'; return; }
+  state.announcements.forEach(function(a){
+    const card = el("div", "card", "");
+    const head = el("div", "row between", "");
+    const title = el("strong", null, esc(clean(a.title, 80) || "班级公告"));
+    const meta = el("span", "small muted", esc((a.author || "管理员") + " · " + (a["class"] === "all" ? "全班" : (a["class"] || "本班")) + " · " + new Date(a.created_at).toLocaleString()));
+    head.appendChild(title); head.appendChild(meta); card.appendChild(head);
+    if (a.body){ const body = el("div", null, esc(a.body)); body.style.whiteSpace = "pre-wrap"; body.style.marginTop = "8px"; card.appendChild(body); }
+    if (admin){
+      const row = el("div", "row", ""); row.style.marginTop = "10px";
+      const del = el("button", "btn danger sm", "删除");
+      del.onclick = async function(){
+        if (!confirm("确定删除这条公告？")) return;
+        try{ await api("/rest/v1/announcements?id=eq." + encodeURIComponent(a.id), { method: "DELETE" }); toast("公告已删除"); loadAnn(); }
+        catch(e){ toast("删除失败：" + e.message); }
+      };
+      row.appendChild(del); card.appendChild(row);
+    }
+    box.appendChild(card);
+  });
+}
+$("btnAnnRefresh").onclick = function(){ loadAnn(); toast("已刷新"); };
+$("btnAnnPost").onclick = async function(){
+  if (!isAdmin()){ toast("只有管理员可以发布公告"); return; }
+  var title = clean($("annTitle").value, 80);
+  var body = clean($("annBody").value, 2000);
+  if (!title && !body){ toast("写公告标题或内容"); return; }
+  var btn = this; btn.disabled = true;
+  try{
+    await api("/rest/v1/announcements", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ "class": "all", author: clean(state.sess && state.sess.nm || "管理员", 20), title: title, body: body }]) });
+    $("annTitle").value = ""; $("annBody").value = "";
+    toast("公告已发布"); loadAnn();
+  }catch(e){ toast("发布失败：" + e.message); }
+  btn.disabled = false;
+};
 
 /* ================== 任命提示 ================== */
 function showNotice(){
@@ -2804,13 +2875,11 @@ function saveTheme(){
 $("wallInp").onchange = function(){
   var f = this.files && this.files[0];
   if (!f) return;
-  var fr = new FileReader();
-  fr.onload = function(){
-    state.theme.wall = String(fr.result || "");
+  pickImage(f, function(dataUrl){
+    state.theme.wall = safeImg(dataUrl);
     saveTheme();
-    toast("壁纸已设置");
-  };
-  fr.readAsDataURL(f);
+    toast("壁纸已压缩并设置");
+  });
   this.value = "";
 };
 $("btnClearWall").onclick = function(){
